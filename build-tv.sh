@@ -14,7 +14,7 @@ if [ "$(uname -s)" != 'Darwin' ]; then
     exit 1
 fi
 cd "$setup_dir"
-/usr/bin/shasum -a 256 -c SHA256SUMS
+/usr/bin/tr -d '\r' < SHA256SUMS | /usr/bin/shasum -a 256 -c -
 revision="$(/usr/bin/tr -d '\r\n' < source-revision.txt)"
 if [ "$(git -C "$source_dir" rev-parse HEAD)" != "$revision" ]; then
     printf 'The Moonlight checkout is not the prepared revision.\n' >&2
