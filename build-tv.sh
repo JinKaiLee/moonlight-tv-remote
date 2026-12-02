@@ -42,6 +42,7 @@ derived="${RUNNER_TEMP:-$output_dir}/MoonlightRemote-DerivedData"
         CODE_SIGNING_ALLOWED=NO \
         CODE_SIGNING_REQUIRED=NO \
         'CODE_SIGN_IDENTITY=' \
+        CURRENT_PROJECT_VERSION=2 \
         "PRODUCT_BUNDLE_IDENTIFIER=$bundle_id" \
         build
 } 2>&1 | tee "$output_dir/build.log"
@@ -73,6 +74,7 @@ metadata = {
     "platform": "AppleTVOS",
     "signed": False,
     "hardware_controls_tested": False,
+    "remote_controls_revision": 2,
     "installation": "Requires signing and installation from Windows; test before relying on it",
 }
 (out / "BuildInfo.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
