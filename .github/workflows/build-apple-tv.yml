@@ -1,0 +1,61 @@
+name: Build Apple TV remote controls
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-tv-remote-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # Keep this prepared route within GitHub's free public-repository runners.
+    # Review included minutes before adapting it for a private repository.
+    if: ${{ github.event.repository.private == false }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Get the prepared remote controls
+        uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          path: setup
+          persist-credentials: false
+
+      - name: Get official Moonlight source and dependencies
+        uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          repository: moonlight-stream/moonlight-ios
+          ref: 02dc9780496eeeac6d01c8bbdccb8b6fe71ef28a
+          path: moonlight
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Build the Apple TV app
+        shell: bash
+        run: bash setup/build-tv.sh "$GITHUB_WORKSPACE/moonlight" "$GITHUB_WORKSPACE/out" "$GITHUB_REPOSITORY_ID"
+
+      - name: Save the app and corresponding source
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: MoonlightRemote-AppleTV
+          path: |
+            out/MoonlightRemote-unsigned.ipa
+            out/CorrespondingSource.tar.gz
+            out/BuildInfo.json
+            out/SHA256SUMS
+            out/LICENSE.txt
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Save the build log
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: AppleTV-build-log
+          path: out/build.log
+          if-no-files-found: ignore
+          retention-days: 3
