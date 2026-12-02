@@ -1,0 +1,82 @@
+#!/bin/bash
+set -euo pipefail
+
+setup_dir="$(cd -- "$(dirname -- "$0")" && pwd)"
+source_dir="${1:?Pass the official Moonlight checkout directory}"
+output_dir="${2:?Pass an output directory}"
+repository_id="${3:?Pass the numeric GitHub repository ID}"
+if [[ ! "$repository_id" =~ ^[0-9]+$ ]]; then
+    printf 'Repository ID must be numeric.\n' >&2
+    exit 1
+fi
+if [ "$(uname -s)" != 'Darwin' ]; then
+    printf 'This build runs on a GitHub Mac runner.\n' >&2
+    exit 1
+fi
+cd "$setup_dir"
+/usr/bin/shasum -a 256 -c SHA256SUMS
+revision="$(/usr/bin/tr -d '\r\n' < source-revision.txt)"
+if [ "$(git -C "$source_dir" rev-parse HEAD)" != "$revision" ]; then
+    printf 'The Moonlight checkout is not the prepared revision.\n' >&2
+    exit 1
+fi
+git -C "$source_dir" apply --check "$setup_dir/siri-remote.patch"
+git -C "$source_dir" apply "$setup_dir/siri-remote.patch"
+git -C "$source_dir" diff --check
+
+mkdir -p "$output_dir"
+output_dir="$(cd "$output_dir" && pwd)"
+bundle_id="local.moonlightremote.tv${repository_id}"
+derived="${RUNNER_TEMP:-$output_dir}/MoonlightRemote-DerivedData"
+
+{
+    xcodebuild -version
+    xcrun --sdk appletvos --show-sdk-path
+    xcodebuild \
+        -project "$source_dir/Moonlight.xcodeproj" \
+        -scheme 'Moonlight TV' \
+        -configuration Release \
+        -sdk appletvos \
+        -destination 'generic/platform=tvOS' \
+        -derivedDataPath "$derived" \
+        CODE_SIGNING_ALLOWED=NO \
+        CODE_SIGNING_REQUIRED=NO \
+        'CODE_SIGN_IDENTITY=' \
+        "PRODUCT_BUNDLE_IDENTIFIER=$bundle_id" \
+        build
+} 2>&1 | tee "$output_dir/build.log"
+
+product="$derived/Build/Products/Release-appletvos/Moonlight TV.app"
+platform="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$product/Info.plist")"
+if [ "$platform" != 'AppleTVOS' ]; then
+    printf 'The product is not a physical Apple TV build.\n' >&2
+    exit 1
+fi
+stage="$(/usr/bin/mktemp -d "$output_dir/package.XXXXXX")"
+mkdir "$stage/Payload"
+/usr/bin/ditto "$product" "$stage/Payload/Moonlight Remote.app"
+/usr/bin/ditto -c -k --keepParent "$stage/Payload" "$output_dir/MoonlightRemote-unsigned.ipa"
+
+# Include the exact modified source and checked-out submodules with the build.
+/usr/bin/tar --exclude='.git' -czf "$output_dir/CorrespondingSource.tar.gz" -C "$source_dir" .
+cp "$source_dir/LICENSE.txt" "$output_dir/LICENSE.txt"
+python3 - "$output_dir" "$revision" "$bundle_id" <<'PY'
+from pathlib import Path
+import json
+import sys
+
+out = Path(sys.argv[1])
+metadata = {
+    "upstream": "https://github.com/moonlight-stream/moonlight-ios",
+    "revision": sys.argv[2],
+    "bundle_identifier": sys.argv[3],
+    "platform": "AppleTVOS",
+    "signed": False,
+    "hardware_controls_tested": False,
+    "installation": "Requires signing and installation from Windows; test before relying on it",
+}
+(out / "BuildInfo.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+PY
+cd "$output_dir"
+/usr/bin/shasum -a 256 MoonlightRemote-unsigned.ipa CorrespondingSource.tar.gz BuildInfo.json LICENSE.txt > SHA256SUMS
+printf '\nApple TV build complete. Download the MoonlightRemote-AppleTV artifact.\n'

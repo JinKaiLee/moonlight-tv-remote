@@ -1,0 +1,215 @@
+diff --git a/Limelight/Input/StreamView.h b/Limelight/Input/StreamView.h
+index 9f50010..93ed07f 100644
+--- a/Limelight/Input/StreamView.h
++++ b/Limelight/Input/StreamView.h
+@@ -30,6 +30,10 @@
+ - (void) showOnScreenControls;
+ - (OnScreenControlsLevel) getCurrentOscState;
+ 
++#if TARGET_OS_TV
++- (void) stopTvRemoteScrolling;
++#endif
++
+ #if !TARGET_OS_TV
+ - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;
+ #endif
+diff --git a/Limelight/Input/StreamView.m b/Limelight/Input/StreamView.m
+index 7dedeb3..0cc673e 100644
+--- a/Limelight/Input/StreamView.m
++++ b/Limelight/Input/StreamView.m
+@@ -44,6 +44,11 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     BOOL hasUserInteracted;
+     
+     NSDictionary<NSString *, NSNumber *> *dictCodes;
++
++#if TARGET_OS_TV
++    NSTimer* tvRemoteScrollTimer;
++    UIPressType tvRemoteScrollDirection;
++#endif
+ }
+ 
+ - (void) setupStreamView:(ControllerSupport*)controllerSupport
+@@ -547,11 +552,77 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     }
+ }
+ 
++#if TARGET_OS_TV
++- (void)stopTvRemoteScrolling {
++    [tvRemoteScrollTimer invalidate];
++    tvRemoteScrollTimer = nil;
++}
++
++- (void)willMoveToWindow:(UIWindow *)newWindow {
++    if (newWindow == nil) {
++        [self stopTvRemoteScrolling];
++    }
++    [super willMoveToWindow:newWindow];
++}
++
++- (BOOL)handleTvRemoteScrollPress:(UIPress *)press down:(BOOL)down API_AVAILABLE(tvos(13.4)) {
++    // Physical keyboards keep their normal arrow keys. Only the remote's
++    // keyless Up/Down presses become mouse-wheel input.
++    if (press.key != nil ||
++        (press.type != UIPressTypeUpArrow && press.type != UIPressTypeDownArrow)) {
++        return NO;
++    }
++
++    if (!down) {
++        if (tvRemoteScrollDirection == press.type) {
++            [self stopTvRemoteScrolling];
++        }
++        return YES;
++    }
++
++    if (tvRemoteScrollTimer != nil && tvRemoteScrollDirection == press.type) {
++        return YES;
++    }
++    [self stopTvRemoteScrolling];
++    tvRemoteScrollDirection = press.type;
++
++    // One standard wheel notch immediately, then repeat while held.
++    const short delta = press.type == UIPressTypeUpArrow ? 120 : -120;
++    LiSendHighResScrollEvent(delta);
++    __weak StreamView* weakSelf = self;
++    tvRemoteScrollTimer = [NSTimer timerWithTimeInterval:0.12 repeats:YES block:^(NSTimer *timer) {
++        StreamView* view = weakSelf;
++        if (view == nil || view.window == nil ||
++            [UIApplication sharedApplication].applicationState != UIApplicationStateActive) {
++            [view stopTvRemoteScrolling];
++            [timer invalidate];
++            return;
++        }
++        LiSendHighResScrollEvent(delta);
++    }];
++    tvRemoteScrollTimer.fireDate = [NSDate dateWithTimeIntervalSinceNow:0.35];
++    [[NSRunLoop mainRunLoop] addTimer:tvRemoteScrollTimer forMode:NSRunLoopCommonModes];
++    return YES;
++}
++
++- (void)pressesCancelled:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
++    // Cancellation must stop repeats too (for example when tvOS opens a menu).
++    [self stopTvRemoteScrolling];
++    [super pressesCancelled:presses withEvent:event];
++}
++#endif
++
+ - (void)pressesBegan:(NSSet<UIPress *> *)presses withEvent:(UIPressesEvent *)event {
+     BOOL handled = NO;
+     
+     if (@available(iOS 13.4, tvOS 13.4, *)) {
+         for (UIPress* press in presses) {
++#if TARGET_OS_TV
++            if ([self handleTvRemoteScrollPress:press down:YES]) {
++                handled = YES;
++                continue;
++            }
++#endif
+             // For now, we'll treated it as handled if we handle at least one of the
+             // UIPress events inside the set.
+             if ([KeyboardSupport sendKeyEventForPress:press down:YES]) {
+@@ -571,6 +642,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+     
+     if (@available(iOS 13.4, tvOS 13.4, *)) {
+         for (UIPress* press in presses) {
++#if TARGET_OS_TV
++            if ([self handleTvRemoteScrollPress:press down:NO]) {
++                handled = YES;
++                continue;
++            }
++#endif
+             // For now, we'll treated it as handled if we handle at least one of the
+             // UIPress events inside the set.
+             if ([KeyboardSupport sendKeyEventForPress:press down:NO]) {
+diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
+index a4c8f34..137a372 100644
+--- a/Limelight/ViewControllers/StreamFrameViewController.m
++++ b/Limelight/ViewControllers/StreamFrameViewController.m
+@@ -37,7 +37,6 @@
+     NSTimer *_inactivityTimer;
+     NSTimer *_statsUpdateTimer;
+     UITapGestureRecognizer *_menuTapGestureRecognizer;
+-    UITapGestureRecognizer *_menuDoubleTapGestureRecognizer;
+     UITapGestureRecognizer *_playPauseTapGestureRecognizer;
+     UITextView *_overlayView;
+     UILabel *_stageLabel;
+@@ -63,10 +62,10 @@
+ }
+ 
+ #if TARGET_OS_TV
+-- (void)controllerPauseButtonPressed:(id)sender { }
+-- (void)controllerPauseButtonDoublePressed:(id)sender {
+-    Log(LOG_I, @"Menu double-pressed -- backing out of stream");
+-    [self returnToMainFrame];
++- (void)controllerPauseButtonPressed:(id)sender {
++    // Back closes the host's current picture, dialog, or menu.
++    LiSendKeyboardEvent(0x801B, KEY_ACTION_DOWN, 0);
++    LiSendKeyboardEvent(0x801B, KEY_ACTION_UP, 0);
+ }
+ - (void)controllerPlayPauseButtonPressed:(id)sender {
+     Log(LOG_I, @"Play/Pause button pressed -- backing out of stream");
+@@ -111,21 +110,16 @@
+     [_streamView setupStreamView:_controllerSupport interactionDelegate:self config:self.streamConfig];
+     
+ #if TARGET_OS_TV
+-    if (!_menuTapGestureRecognizer || !_menuDoubleTapGestureRecognizer || !_playPauseTapGestureRecognizer) {
++    if (!_menuTapGestureRecognizer || !_playPauseTapGestureRecognizer) {
+         _menuTapGestureRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllerPauseButtonPressed:)];
+         _menuTapGestureRecognizer.allowedPressTypes = @[@(UIPressTypeMenu)];
+ 
+         _playPauseTapGestureRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllerPlayPauseButtonPressed:)];
+         _playPauseTapGestureRecognizer.allowedPressTypes = @[@(UIPressTypePlayPause)];
+         
+-        _menuDoubleTapGestureRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllerPauseButtonDoublePressed:)];
+-        _menuDoubleTapGestureRecognizer.numberOfTapsRequired = 2;
+-        [_menuTapGestureRecognizer requireGestureRecognizerToFail:_menuDoubleTapGestureRecognizer];
+-        _menuDoubleTapGestureRecognizer.allowedPressTypes = @[@(UIPressTypeMenu)];
+     }
+     
+     [self.view addGestureRecognizer:_menuTapGestureRecognizer];
+-    [self.view addGestureRecognizer:_menuDoubleTapGestureRecognizer];
+     [self.view addGestureRecognizer:_playPauseTapGestureRecognizer];
+ 
+ #else
+@@ -306,6 +300,9 @@
+ }
+ 
+ - (void) returnToMainFrame {
++#if TARGET_OS_TV
++    [_streamView stopTvRemoteScrolling];
++#endif
+     // Reset display mode back to default
+     [self updatePreferredDisplayMode:NO];
+     
+@@ -317,6 +314,9 @@
+ 
+ // This will fire if the user opens control center or gets a low battery message
+ - (void)applicationWillResignActive:(NSNotification *)notification {
++#if TARGET_OS_TV
++    [_streamView stopTvRemoteScrolling];
++#endif
+     if (_inactivityTimer != nil) {
+         [_inactivityTimer invalidate];
+     }
+@@ -397,6 +397,9 @@
+     
+     dispatch_async(dispatch_get_main_queue(), ^{
+         // Allow the display to go to sleep now
++#if TARGET_OS_TV
++        [self->_streamView stopTvRemoteScrolling];
++#endif
+         [UIApplication sharedApplication].idleTimerDisabled = NO;
+         
+         NSString* title;
+diff --git a/Moonlight TV/Info.plist b/Moonlight TV/Info.plist
+index c1f0bee..4b6810e 100644
+--- a/Moonlight TV/Info.plist	
++++ b/Moonlight TV/Info.plist	
+@@ -5,7 +5,7 @@
+ 	<key>CFBundleDevelopmentRegion</key>
+ 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+ 	<key>CFBundleDisplayName</key>
+-	<string>Moonlight</string>
++	<string>Moonlight Remote</string>
+ 	<key>CFBundleExecutable</key>
+ 	<string>$(EXECUTABLE_NAME)</string>
+ 	<key>CFBundleIdentifier</key>
