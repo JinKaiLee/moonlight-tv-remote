@@ -4,13 +4,15 @@ Build a separate Moonlight TV app on GitHub's Mac runner, then download it to a 
 
 The custom controls are designed for desktop streaming:
 
-- Siri Remote Up/Down clicks scroll the page; holding repeats scrolling.
-- Left/Right keep their normal arrow keys for previous/next media in the active app.
-- Physical Back sends Escape to close a picture, dialog, or menu.
+- Siri Remote Up/Down edge presses scroll immediately; holding repeats scrolling.
+- Left/Right edge presses send distinct arrow-key taps for previous/next media; holding repeats.
+- Physical Back acts on press-down, using the included Windows companion to send browser Back in browsers/File Explorer and Escape in Telegram and other apps.
 - Play/Pause retains Moonlight's existing disconnect action.
 - Keyboard arrows, clickpad pointer movement and centre clicks retain their existing behavior.
 
-Back means Escape, rather than browser-history navigation. Apps must support the corresponding key or mouse-wheel action. All streams still share one Windows session and its active window.
+Touch-surface swipes and centre clicks keep Moonlight's pointer controls. No swipe-to-navigate gestures are installed. The dedicated physical-button recognizer observes presses before UIKit focus/responder routing and ignores physical keyboard input.
+
+The Windows companion, `TvRemoteActions.cs`, handles only F24 from the custom client's Back button. It uses a single registered hotkey, no keyboard hook, no network service, and no key logging. Compile it with the .NET Framework C# compiler and System.Windows.Forms reference. Run `--self-test` for routing/layout checks, `--start` when the TV desktop session starts, and `--stop` when that session ends. It has no taskbar window. If another application already owns F24, it reports failure without replacing that registration. The helper does not move focus. All streams still share one Windows session and its active window; click inside the TV's app before navigating it.
 
 ## Build
 
@@ -25,14 +27,14 @@ The workflow starts only when requested, has a 30-minute limit, uses read-only r
 
 ## Install and verify
 
-ATVLoadly's official project documents a native Windows app that can pair with Apple TV, sign a local IPA and install it. Confirm the TV's software is supported before installing; current releases require tvOS 17.4 or later. Complete any Apple account login and verification yourself. Keep the App Store Moonlight installed while evaluating this separate app.
+Sign the IPA for the target Apple TV using your existing tvOS signing service. Signulous supports uploading a custom tvOS IPA and pushing it to a registered Apple TV. The bundle identifier is kept stable across revisions so updates can retain the custom app's data and pairing. Keep the App Store Moonlight installed while evaluating this separate app. ATVLoadly is an alternative Windows signing/installation tool, but free Apple account signing can encounter existing certificate limits.
 
 - [ATVLoadly project](https://github.com/bitxeno/atvloadly)
 - [Windows downloads](https://github.com/bitxeno/atvloadly/releases)
 
 Connect this app to your existing Sunshine TV instance and test scrolling on a normal webpage, then Left/Right and Back in Telegram's media viewer. Confirm scrolling stops when you release the button or leave the stream. Keep the laptop and iPad on their existing hosts and verify they still show separate displays.
 
-This modification has not yet been built on Xcode or tested with the physical Siri Remote. A successful cloud build checks compilation, not hardware behavior or installation compatibility.
+Revision 1 was built, signed through Signulous and installed on Apple TV. Physical Back closed Telegram media, but directional input was reported unreliable. Revision 2 replaces the responder-only direction handling and release-time Back tap with a dedicated press recognizer and adds contextual Back through the Windows companion. Revision 2 still requires a successful Xcode build and physical remote verification. In Telegram's fullscreen video player, Left/Right may seek instead of changing media because that is Telegram's own key binding.
 
 ## Source
 
