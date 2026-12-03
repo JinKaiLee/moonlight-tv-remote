@@ -143,25 +143,31 @@ index 64d7da4..2af69b4 100644
  #endif
  
 diff --git a/Limelight/Input/StreamView.h b/Limelight/Input/StreamView.h
-index 9f50010..0155387 100644
+index 9f50010..8e777fd 100644
 --- a/Limelight/Input/StreamView.h
 +++ b/Limelight/Input/StreamView.h
-@@ -15,6 +15,9 @@
+@@ -15,6 +15,12 @@
  
  - (void) userInteractionBegan;
  - (void) userInteractionEnded;
 +#if TARGET_OS_TV
 +- (void) remoteDisconnectRequested;
++- (void) remotePhysicalInputChanged:(BOOL)active;
++- (BOOL) remoteInputAllowed;
++- (void) remoteControlStatus:(NSString*)status;
 +#endif
  
  @end
  
-@@ -30,6 +33,11 @@
+@@ -30,6 +36,14 @@
  - (void) showOnScreenControls;
  - (OnScreenControlsLevel) getCurrentOscState;
  
 +#if TARGET_OS_TV
 +- (void) stopTvRemoteInput;
++- (void) tearDownTvPhysicalInput;
++- (BOOL) usesPhysicalTvRemote;
++- (void) showTvRemoteInputStatus;
 +- (void) installTvRemotePressRecognizerOnView:(UIView*)view;
 +#endif
 +
@@ -169,19 +175,227 @@ index 9f50010..0155387 100644
  - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;
  #endif
 diff --git a/Limelight/Input/StreamView.m b/Limelight/Input/StreamView.m
-index 7dedeb3..fd0076d 100644
+index 7dedeb3..d714f59 100644
 --- a/Limelight/Input/StreamView.m
 +++ b/Limelight/Input/StreamView.m
-@@ -15,6 +15,84 @@
+@@ -15,6 +15,292 @@
  #import "AbsoluteTouchHandler.h"
  #import "KeyboardInputField.h"
  
 +#if TARGET_OS_TV
 +#import <UIKit/UIGestureRecognizerSubclass.h>
++#import <GameController/GameController.h>
 +
 +@interface StreamView (TvRemoteInput)
 +- (void)handleTvRemotePressType:(UIPressType)type down:(BOOL)down;
++- (void)tvPhysicalModeChanged:(BOOL)active;
++- (BOOL)tvPhysicalInputAllowed;
++- (void)sendTvPhysicalPress:(UIPressType)type repeated:(BOOL)repeated;
++- (void)sendTvRemoteMouseButton:(BOOL)down;
++- (void)sendTvRemoteMouseTap;
 +@end
++// Physical second-generation ring buttons are not UIKit navigation gestures.
++// Read the digital cardinal pad separately from the analog pointer surface.
++static const UIPressType TV_REMOTE_NONE = (UIPressType)-1;
++static UIPressType TvCardinalDirection(float x, float y) {
++    if (fabsf(x) < 0.5f && fabsf(y) < 0.5f) return TV_REMOTE_NONE;
++    if (fabsf(y) >= fabsf(x)) return y > 0 ? UIPressTypeUpArrow : UIPressTypeDownArrow;
++    return x > 0 ? UIPressTypeRightArrow : UIPressTypeLeftArrow;
++}
++
++@interface TvSiriRemoteInput : NSObject
++@property(nonatomic, weak) StreamView* remoteView;
++@property(nonatomic, strong) GCController* controller;
++@property(nonatomic, strong) GCControllerDirectionPad* cardinal;
++@property(nonatomic, strong) GCControllerDirectionPad* surface;
++@property(nonatomic, strong) GCControllerButtonInput* surfaceButton;
++@property(nonatomic, strong) GCControllerButtonInput* center;
++@property(nonatomic, strong) GCControllerButtonInput* back;
++@property(nonatomic, strong) GCControllerButtonInput* playPause;
++@property(nonatomic, strong) id connectObserver;
++@property(nonatomic, strong) id disconnectObserver;
++@property(nonatomic, strong) NSTimer* pollTimer;
++@property(nonatomic) BOOL oldAbsolute;
++@property(nonatomic) GCSystemGestureState oldBackGesture;
++@property(nonatomic) GCSystemGestureState oldPlayGesture;
++@property(nonatomic) BOOL requireNeutral;
++@property(nonatomic) BOOL centerDown;
++@property(nonatomic) BOOL backDown;
++@property(nonatomic) BOOL playDown;
++@property(nonatomic) UIPressType direction;
++@property(nonatomic) NSTimeInterval nextRepeat;
++@property(nonatomic) BOOL touching;
++@property(nonatomic) BOOL consumedTouch;
++@property(nonatomic) BOOL movedTouch;
++@property(nonatomic) CGPoint lastPoint;
++@property(nonatomic) CGPoint firstPoint;
++@property(nonatomic) double remainderX;
++@property(nonatomic) double remainderY;
++@property(nonatomic) NSTimeInterval touchStart;
++- (void)start;
++- (void)pause;
++- (void)stop;
++@end
++
++@implementation TvSiriRemoteInput
++- (void)start {
++    __weak TvSiriRemoteInput* weakSelf = self;
++    self.connectObserver = [[NSNotificationCenter defaultCenter]
++        addObserverForName:GCControllerDidConnectNotification object:nil
++        queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification* note) {
++            [weakSelf selectRemote];
++        }];
++    self.disconnectObserver = [[NSNotificationCenter defaultCenter]
++        addObserverForName:GCControllerDidDisconnectNotification object:nil
++        queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification* note) {
++            if (note.object == weakSelf.controller) {
++                [weakSelf unbindRemote];
++                [weakSelf selectRemote];
++            }
++        }];
++    [self selectRemote];
++}
++- (void)selectRemote {
++    if (self.controller != nil) return;
++    for (GCController* controller in GCController.controllers) {
++        if (![controller.microGamepad isKindOfClass:GCDirectionalGamepad.class]) continue;
++        GCPhysicalInputProfile* profile = controller.physicalInputProfile;
++        GCControllerDirectionPad* cardinal = profile.dpads[GCInputDirectionalCardinalDpad];
++        GCControllerDirectionPad* surface = profile.dpads[GCInputDirectionalDpad];
++        GCControllerButtonInput* center = profile.buttons[GCInputDirectionalCenterButton];
++        GCControllerButtonInput* touch = profile.buttons[GCInputDirectionalTouchSurfaceButton];
++        if (cardinal == nil || cardinal.isAnalog || surface == nil || center == nil || touch == nil) continue;
++        self.controller = controller;
++        self.cardinal = cardinal;
++        self.surface = surface;
++        self.center = center;
++        self.surfaceButton = touch;
++        self.back = controller.microGamepad.buttonMenu;
++        self.playPause = controller.microGamepad.buttonX;
++        self.oldAbsolute = controller.microGamepad.reportsAbsoluteDpadValues;
++        controller.microGamepad.reportsAbsoluteDpadValues = YES;
++        self.oldBackGesture = self.back.preferredSystemGestureState;
++        self.oldPlayGesture = self.playPause.preferredSystemGestureState;
++        self.back.preferredSystemGestureState = GCSystemGestureStateDisabled;
++        self.playPause.preferredSystemGestureState = GCSystemGestureStateDisabled;
++        [self pause];
++        [self.remoteView tvPhysicalModeChanged:YES];
++        __weak TvSiriRemoteInput* weakSelf = self;
++        self.pollTimer = [NSTimer timerWithTimeInterval:1.0 / 60.0 repeats:YES block:^(NSTimer* timer) {
++            TvSiriRemoteInput* input = weakSelf;
++            if (input == nil) { [timer invalidate]; return; }
++            [input poll];
++        }];
++        [[NSRunLoop mainRunLoop] addTimer:self.pollTimer forMode:NSRunLoopCommonModes];
++        return;
++    }
++    [self.remoteView tvPhysicalModeChanged:NO];
++}
++- (void)pause {
++    if (self.centerDown) [self.remoteView sendTvRemoteMouseButton:NO];
++    self.centerDown = NO;
++    self.backDown = NO;
++    self.playDown = NO;
++    self.direction = TV_REMOTE_NONE;
++    self.requireNeutral = YES;
++    self.touching = NO;
++    self.consumedTouch = YES;
++    self.remainderX = self.remainderY = 0;
++}
++- (void)unbindRemote {
++    [self.pollTimer invalidate];
++    self.pollTimer = nil;
++    [self pause];
++    self.controller.microGamepad.reportsAbsoluteDpadValues = self.oldAbsolute;
++    self.back.preferredSystemGestureState = self.oldBackGesture;
++    self.playPause.preferredSystemGestureState = self.oldPlayGesture;
++    self.controller = nil;
++    self.cardinal = nil;
++    self.surface = nil;
++    self.surfaceButton = nil;
++    self.center = nil;
++    self.back = nil;
++    self.playPause = nil;
++    [self.remoteView tvPhysicalModeChanged:NO];
++}
++- (void)stop {
++    if (self.connectObserver) [[NSNotificationCenter defaultCenter] removeObserver:self.connectObserver];
++    if (self.disconnectObserver) [[NSNotificationCenter defaultCenter] removeObserver:self.disconnectObserver];
++    self.connectObserver = nil;
++    self.disconnectObserver = nil;
++    [self unbindRemote];
++}
++- (void)poll {
++    if (![self.remoteView tvPhysicalInputAllowed]) { [self pause]; return; }
++    const NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
++    const UIPressType direction = TvCardinalDirection(self.cardinal.xAxis.value, self.cardinal.yAxis.value);
++    const BOOL center = self.center.isPressed && direction == TV_REMOTE_NONE;
++    const BOOL back = self.back.isPressed;
++    const BOOL play = self.playPause.isPressed;
++    if (self.requireNeutral) {
++        if (direction != TV_REMOTE_NONE || center || back || play) return;
++        self.requireNeutral = NO;
++    }
++    if (play && !self.playDown) {
++        self.playDown = YES;
++        self.consumedTouch = YES;
++        [self.remoteView sendTvPhysicalPress:UIPressTypePlayPause repeated:NO];
++        return;
++    }
++    self.playDown = play;
++    if (back && !self.backDown) {
++        self.consumedTouch = YES;
++        [self.remoteView sendTvPhysicalPress:UIPressTypeMenu repeated:NO];
++    }
++    self.backDown = back;
++    if (center != self.centerDown) {
++        self.centerDown = center;
++        self.consumedTouch = YES;
++        [self.remoteView sendTvRemoteMouseButton:center];
++    }
++    if (direction != self.direction) {
++        self.direction = direction;
++        if (direction != TV_REMOTE_NONE) {
++            self.consumedTouch = YES;
++            [self.remoteView sendTvPhysicalPress:direction repeated:NO];
++            self.nextRepeat = now + 0.28;
++        }
++    } else if (direction != TV_REMOTE_NONE && now >= self.nextRepeat) {
++        [self.remoteView sendTvPhysicalPress:direction repeated:YES];
++        self.nextRepeat = now + ((direction == UIPressTypeUpArrow || direction == UIPressTypeDownArrow) ? 0.10 : 0.18);
++    }
++    // Touch motion controls only the pointer. Digital ring input never depends on it.
++    const BOOL touched = self.surfaceButton.isTouched;
++    const CGPoint point = CGPointMake(self.surface.xAxis.value, self.surface.yAxis.value);
++    if (touched) {
++        if (!self.touching) {
++            self.touching = YES;
++            self.lastPoint = self.firstPoint = point;
++            self.touchStart = now;
++            self.movedTouch = NO;
++            self.consumedTouch = direction != TV_REMOTE_NONE || center || back || play;
++            self.remainderX = self.remainderY = 0;
++        } else {
++            if (hypotf(point.x - self.firstPoint.x, point.y - self.firstPoint.y) > 0.03f) self.movedTouch = YES;
++            if (direction == TV_REMOTE_NONE && (!self.consumedTouch || center)) {
++                double dx = (point.x - self.lastPoint.x) * 640.0 + self.remainderX;
++                double dy = (self.lastPoint.y - point.y) * 360.0 + self.remainderY;
++                int ix = (int)dx, iy = (int)dy;
++                self.remainderX = dx - ix;
++                self.remainderY = dy - iy;
++                if (ix || iy) LiSendMouseMoveEvent(ix, iy);
++            }
++            self.lastPoint = point;
++        }
++    } else if (self.touching) {
++        if (!self.consumedTouch && !self.movedTouch && now - self.touchStart < 0.30)
++            [self.remoteView sendTvRemoteMouseTap];
++        self.touching = NO;
++        self.remainderX = self.remainderY = 0;
++    }
++}
++@end
++
 +
 +// Observe physical remote presses before UIKit focus and responder routing.
 +// This recognizer deliberately ignores touches: swipes still move the pointer.
@@ -212,7 +426,7 @@ index 7dedeb3..fd0076d 100644
 +- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer*)other { return NO; }
 +- (void)pressesBegan:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
 +    for (UIPress* press in presses) {
-+        if (press.key != nil || ![self.allowedPressTypes containsObject:@(press.type)]) {
++        if ([self.remoteView usesPhysicalTvRemote] || press.key != nil || ![self.allowedPressTypes containsObject:@(press.type)]) {
 +            [self ignorePress:press forEvent:event];
 +            continue;
 +        }
@@ -242,12 +456,12 @@ index 7dedeb3..fd0076d 100644
 +    }
 +}
 +- (void)pressesCancelled:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
-+    [self.remoteView stopTvRemoteInput];
++    if (![self.remoteView usesPhysicalTvRemote]) [self.remoteView stopTvRemoteInput];
 +    [self.heldPresses removeAllObjects];
 +    self.state = UIGestureRecognizerStateCancelled;
 +}
 +- (void)reset {
-+    [self.remoteView stopTvRemoteInput];
++    if (![self.remoteView usesPhysicalTvRemote]) [self.remoteView stopTvRemoteInput];
 +    [self.heldPresses removeAllObjects];
 +    [super reset];
 +}
@@ -257,12 +471,13 @@ index 7dedeb3..fd0076d 100644
  static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  
  @implementation StreamView {
-@@ -44,6 +122,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -44,6 +330,14 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      BOOL hasUserInteracted;
      
      NSDictionary<NSString *, NSNumber *> *dictCodes;
 +
 +#if TARGET_OS_TV
++    TvSiriRemoteInput* tvSiriInput;
 +    NSTimer* tvRemoteRepeatTimer;
 +    UIPressType tvRemoteRepeatDirection;
 +    NSMutableSet<NSNumber*>* tvRemoteDirectionsDown;
@@ -271,7 +486,7 @@ index 7dedeb3..fd0076d 100644
  }
  
  - (void) setupStreamView:(ControllerSupport*)controllerSupport
-@@ -65,6 +150,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -65,6 +359,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  #if TARGET_OS_TV
      // tvOS requires RelativeTouchHandler to manage Apple Remote input
      self->touchHandler = [[RelativeTouchHandler alloc] initWithView:self];
@@ -280,7 +495,7 @@ index 7dedeb3..fd0076d 100644
  #else
      // iOS uses RelativeTouchHandler or AbsoluteTouchHandler depending on user preference
      if (settings.absoluteTouchMode) {
-@@ -547,11 +634,113 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -547,11 +843,171 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
  }
  
@@ -288,9 +503,67 @@ index 7dedeb3..fd0076d 100644
 +- (void)installTvRemotePressRecognizerOnView:(UIView*)view {
 +    // The root view also receives presses while a child view has focus.
 +    [view addGestureRecognizer:[[TvRemotePressRecognizer alloc] initWithView:self]];
++    tvSiriInput = [TvSiriRemoteInput new];
++    tvSiriInput.remoteView = self;
++    [tvSiriInput start];
++}
++
++- (BOOL)usesPhysicalTvRemote { return tvSiriInput.controller != nil; }
++
++- (BOOL)tvPhysicalInputAllowed {
++    return self.window != nil && [UIApplication sharedApplication].applicationState == UIApplicationStateActive &&
++        [interactionDelegate remoteInputAllowed];
++}
++
++- (void)tvPhysicalModeChanged:(BOOL)active {
++    [interactionDelegate remotePhysicalInputChanged:active];
++}
++
++- (void)showTvRemoteInputStatus {
++    [interactionDelegate remoteControlStatus:[self usesPhysicalTvRemote]
++        ? @"Remote 4 · Physical clickpad ready" : @"Remote 4 · Standard controls"];
++}
++
++- (void)tearDownTvPhysicalInput {
++    [tvSiriInput stop];
++    tvSiriInput = nil;
++    [self stopTvRemoteInput];
++}
++
++- (void)sendTvRemoteMouseButton:(BOOL)down {
++    dispatch_async(tvRemoteKeyQueue, ^{
++        LiSendMouseButtonEvent(down ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, BUTTON_LEFT);
++    });
++}
++
++- (void)sendTvRemoteMouseTap {
++    dispatch_async(tvRemoteKeyQueue, ^{
++        LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT);
++        usleep(30 * 1000);
++        LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
++    });
++}
++
++- (void)sendTvPhysicalPress:(UIPressType)type repeated:(BOOL)repeated {
++    if (type == UIPressTypeMenu) [self sendTvRemoteKeyTap:0x87];
++    else if (type == UIPressTypePlayPause) [interactionDelegate remoteDisconnectRequested];
++    else [self sendTvRemoteDirection:type];
++    if (!repeated && type != UIPressTypePlayPause) {
++        NSString* label = nil;
++        switch (type) {
++            case UIPressTypeUpArrow: label = @"Up"; break;
++            case UIPressTypeDownArrow: label = @"Down"; break;
++            case UIPressTypeLeftArrow: label = @"Left"; break;
++            case UIPressTypeRightArrow: label = @"Right"; break;
++            case UIPressTypeMenu: label = @"Back"; break;
++            default: break;
++        }
++        if (label) [interactionDelegate remoteControlStatus:label];
++    }
 +}
 +
 +- (void)stopTvRemoteInput {
++    [tvSiriInput pause];
 +    [tvRemoteRepeatTimer invalidate];
 +    tvRemoteRepeatTimer = nil;
 +    [tvRemoteDirectionsDown removeAllObjects];
@@ -316,7 +589,7 @@ index 7dedeb3..fd0076d 100644
 +- (void)sendTvRemoteDirection:(UIPressType)type {
 +    switch (type) {
 +        case UIPressTypeUpArrow: LiSendScrollEvent(1); break;
-+        case UIPressTypeDownArrow: LiSendHighResScrollEvent(-20); break;
++        case UIPressTypeDownArrow: LiSendScrollEvent(-1); break;
 +        case UIPressTypeLeftArrow: [self sendTvRemoteKeyTap:0x25]; break;
 +        case UIPressTypeRightArrow: [self sendTvRemoteKeyTap:0x27]; break;
 +        default: break;
@@ -394,7 +667,7 @@ index 7dedeb3..fd0076d 100644
              // For now, we'll treated it as handled if we handle at least one of the
              // UIPress events inside the set.
              if ([KeyboardSupport sendKeyEventForPress:press down:YES]) {
-@@ -571,6 +760,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -571,6 +1027,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      
      if (@available(iOS 13.4, tvOS 13.4, *)) {
          for (UIPress* press in presses) {
@@ -438,10 +711,10 @@ index 169bb13..d684902 100644
      self.navigationController.navigationBar.titleTextAttributes = [NSDictionary dictionaryWithObject:[UIColor whiteColor] forKey:NSForegroundColorAttributeName];
  #endif
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index a4c8f34..983b48e 100644
+index a4c8f34..4ded9c3 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
-@@ -36,9 +36,6 @@
+@@ -36,15 +36,16 @@
      TemporarySettings *_settings;
      NSTimer *_inactivityTimer;
      NSTimer *_statsUpdateTimer;
@@ -451,7 +724,17 @@ index a4c8f34..983b48e 100644
      UITextView *_overlayView;
      UILabel *_stageLabel;
      UILabel *_tipLabel;
-@@ -56,6 +53,9 @@
+     UIActivityIndicatorView *_spinner;
+     StreamView *_streamView;
+     UIScrollView *_scrollView;
++#if TARGET_OS_TV
++    UILabel* _remoteInputLabel;
++    NSUInteger _remoteInputLabelGeneration;
++#endif
+     BOOL _userIsInteracting;
+     CGSize _keyboardSize;
+     
+@@ -56,6 +57,9 @@
  - (void)viewDidAppear:(BOOL)animated
  {
      [super viewDidAppear:animated];
@@ -461,7 +744,7 @@ index a4c8f34..983b48e 100644
      
  #if !TARGET_OS_TV
      [[self revealViewController] setPrimaryViewController:self];
-@@ -63,12 +63,7 @@
+@@ -63,12 +67,36 @@
  }
  
  #if TARGET_OS_TV
@@ -469,13 +752,41 @@ index a4c8f34..983b48e 100644
 -- (void)controllerPauseButtonDoublePressed:(id)sender {
 -    Log(LOG_I, @"Menu double-pressed -- backing out of stream");
 -    [self returnToMainFrame];
--}
++- (void)remotePhysicalInputChanged:(BOOL)active {
++    // Profiles and UIKit responder input are exclusive. Keep one owner.
++    self.controllerUserInteractionEnabled = !active;
++}
++- (BOOL)remoteInputAllowed {
++    return self.presentedViewController == nil && self.navigationController.topViewController == self;
++}
++- (void)remoteControlStatus:(NSString*)status {
++    if (_remoteInputLabel == nil) {
++        _remoteInputLabel = [[UILabel alloc] initWithFrame:CGRectMake(54, 44, 560, 48)];
++        _remoteInputLabel.font = [UIFont systemFontOfSize:25 weight:UIFontWeightMedium];
++        _remoteInputLabel.textColor = UIColor.whiteColor;
++        _remoteInputLabel.backgroundColor = [UIColor colorWithWhite:0 alpha:0.70];
++        _remoteInputLabel.textAlignment = NSTextAlignmentCenter;
++        _remoteInputLabel.userInteractionEnabled = NO;
++        _remoteInputLabel.layer.cornerRadius = 12;
++        _remoteInputLabel.clipsToBounds = YES;
++        [self.view addSubview:_remoteInputLabel];
++    }
++    _remoteInputLabel.text = status;
++    _remoteInputLabel.hidden = NO;
++    [self.view bringSubviewToFront:_remoteInputLabel];
++    NSUInteger generation = ++_remoteInputLabelGeneration;
++    __weak StreamFrameViewController* weakSelf = self;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++        StreamFrameViewController* view = weakSelf;
++        if (view != nil && view->_remoteInputLabelGeneration == generation) view->_remoteInputLabel.hidden = YES;
++    });
+ }
 -- (void)controllerPlayPauseButtonPressed:(id)sender {
 +- (void)remoteDisconnectRequested {
      Log(LOG_I, @"Play/Pause button pressed -- backing out of stream");
      [self returnToMainFrame];
  }
-@@ -111,22 +106,7 @@
+@@ -111,22 +139,7 @@
      [_streamView setupStreamView:_controllerSupport interactionDelegate:self config:self.streamConfig];
      
  #if TARGET_OS_TV
@@ -499,7 +810,17 @@ index a4c8f34..983b48e 100644
  
  #else
      _exitSwipeRecognizer = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(edgeSwiped)];
-@@ -306,6 +286,9 @@
+@@ -218,6 +231,9 @@
+ - (void)willMoveToParentViewController:(UIViewController *)parent {
+     // Only cleanup when we're being destroyed
+     if (parent == nil) {
++#if TARGET_OS_TV
++        [_streamView tearDownTvPhysicalInput];
++#endif
+         [_controllerSupport cleanup];
+         [UIApplication sharedApplication].idleTimerDisabled = NO;
+         [_streamMan stopStream];
+@@ -306,6 +322,9 @@
  }
  
  - (void) returnToMainFrame {
@@ -509,7 +830,7 @@ index a4c8f34..983b48e 100644
      // Reset display mode back to default
      [self updatePreferredDisplayMode:NO];
      
-@@ -317,6 +300,9 @@
+@@ -317,6 +336,9 @@
  
  // This will fire if the user opens control center or gets a low battery message
  - (void)applicationWillResignActive:(NSNotification *)notification {
@@ -519,7 +840,17 @@ index a4c8f34..983b48e 100644
      if (_inactivityTimer != nil) {
          [_inactivityTimer invalidate];
      }
-@@ -397,6 +383,9 @@
+@@ -374,6 +396,9 @@
+         // the first frame of video.
+         self->_stageLabel.hidden = YES;
+         self->_tipLabel.hidden = YES;
++#if TARGET_OS_TV
++        [self->_streamView showTvRemoteInputStatus];
++#endif
+         
+         [self->_streamView showOnScreenControls];
+         
+@@ -397,6 +422,9 @@
      
      dispatch_async(dispatch_get_main_queue(), ^{
          // Allow the display to go to sleep now
@@ -530,7 +861,7 @@ index a4c8f34..983b48e 100644
          
          NSString* title;
 diff --git a/Moonlight TV/Info.plist b/Moonlight TV/Info.plist
-index c1f0bee..4b6810e 100644
+index c1f0bee..c5cae85 100644
 --- a/Moonlight TV/Info.plist	
 +++ b/Moonlight TV/Info.plist	
 @@ -5,7 +5,7 @@
@@ -542,3 +873,21 @@ index c1f0bee..4b6810e 100644
  	<key>CFBundleExecutable</key>
  	<string>$(EXECUTABLE_NAME)</string>
  	<key>CFBundleIdentifier</key>
+@@ -26,7 +26,17 @@
+ 			<key>ProfileName</key>
+ 			<string>ExtendedGamepad</string>
+ 		</dict>
++		<dict>
++			<key>ProfileName</key>
++			<string>MicroGamepad</string>
++		</dict>
++		<dict>
++			<key>ProfileName</key>
++			<string>DirectionalGamepad</string>
++		</dict>
+ 	</array>
++	<key>GCSupportsMultipleMicroGamepads</key>
++	<true/>
+ 	<key>GCSupportsControllerUserInteraction</key>
+ 	<true/>
+ 	<key>ITSAppUsesNonExemptEncryption</key>

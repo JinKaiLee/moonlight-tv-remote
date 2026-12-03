@@ -24,6 +24,44 @@ git -C "$source_dir" apply --check "$setup_dir/siri-remote.patch"
 git -C "$source_dir" apply "$setup_dir/siri-remote.patch"
 git -C "$source_dir" diff --check
 
+# Exercise the actual direction selector on the Mac runner before compiling tvOS.
+# Up has UIKit's numeric value 0, so neutral must use its own sentinel.
+test_dir="$(/usr/bin/mktemp -d "${RUNNER_TEMP:-/tmp}/remote-input.XXXXXX")"
+python3 - "$source_dir/Limelight/Input/StreamView.m" "$test_dir/cardinal.c" <<'PY'
+from pathlib import Path
+import sys
+text = Path(sys.argv[1]).read_text()
+start = text.index('static const UIPressType TV_REMOTE_NONE')
+body = text.index('{', start)
+depth, end = 1, body + 1
+while depth:
+    depth += (text[end] == '{') - (text[end] == '}')
+    end += 1
+harness = '''#include <math.h>
+#include <assert.h>
+typedef enum { UIPressTypeUpArrow=0, UIPressTypeDownArrow=1,
+    UIPressTypeLeftArrow=2, UIPressTypeRightArrow=3 } UIPressType;
+'''
+harness += text[start:end]
+harness += '''
+int main(void) {
+    assert(TvCardinalDirection(0,0) == TV_REMOTE_NONE);
+    assert(TvCardinalDirection(0,1) == UIPressTypeUpArrow);
+    assert(TvCardinalDirection(0,-1) == UIPressTypeDownArrow);
+    assert(TvCardinalDirection(-1,0) == UIPressTypeLeftArrow);
+    assert(TvCardinalDirection(1,0) == UIPressTypeRightArrow);
+    assert(TvCardinalDirection(0.49f,-0.49f) == TV_REMOTE_NONE);
+    assert(TvCardinalDirection(1,1) == UIPressTypeUpArrow);
+    assert(TvCardinalDirection(-1,-1) == UIPressTypeDownArrow);
+    return 0;
+}
+'''
+Path(sys.argv[2]).write_text(harness)
+PY
+/usr/bin/clang -Wall -Werror "$test_dir/cardinal.c" -o "$test_dir/cardinal"
+"$test_dir/cardinal"
+printf 'Physical ring direction tests passed.\n'
+
 mkdir -p "$output_dir"
 output_dir="$(cd "$output_dir" && pwd)"
 bundle_id="local.moonlightremote.tv${repository_id}"
@@ -42,7 +80,7 @@ derived="${RUNNER_TEMP:-$output_dir}/MoonlightRemote-DerivedData"
         CODE_SIGNING_ALLOWED=NO \
         CODE_SIGNING_REQUIRED=NO \
         'CODE_SIGN_IDENTITY=' \
-        CURRENT_PROJECT_VERSION=3 \
+        CURRENT_PROJECT_VERSION=4 \
         "PRODUCT_BUNDLE_IDENTIFIER=$bundle_id" \
         build
 } 2>&1 | tee "$output_dir/build.log"
@@ -74,7 +112,7 @@ metadata = {
     "platform": "AppleTVOS",
     "signed": False,
     "hardware_controls_tested": False,
-    "remote_controls_revision": 3,
+    "remote_controls_revision": 4,
     "installation": "Requires signing and installation from Windows; test before relying on it",
 }
 (out / "BuildInfo.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
