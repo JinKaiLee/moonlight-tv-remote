@@ -2,6 +2,8 @@ name: Build Apple TV remote controls
 
 on:
   workflow_dispatch:
+  push:
+    branches: [remote-controls-v3]
 
 permissions:
   contents: read

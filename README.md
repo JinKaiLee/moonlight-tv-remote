@@ -10,7 +10,7 @@ The custom controls are designed for desktop streaming:
 - Play/Pause retains Moonlight's existing disconnect action.
 - Keyboard arrows, clickpad pointer movement and centre clicks retain their existing behavior.
 
-Touch-surface swipes and centre clicks keep Moonlight's pointer controls. No swipe-to-navigate gestures are installed. The dedicated physical-button recognizer observes presses before UIKit focus/responder routing and ignores physical keyboard input.
+Touch-surface swipes keep Moonlight's pointer movement. Centre clicks click the mouse. A physical edge press suppresses the accompanying touch contact's mouse click and drag, so a navigation command cannot also click an unrelated on-screen control. No swipe-to-navigate gestures are installed. The root-view physical-button recognizer ignores physical keyboard input and handles Play/Pause separately from Back. The host-selection screen's Back recognizer is scoped to that screen, rather than the navigation controller shared with the stream.
 
 The Windows companion, `TvRemoteActions.cs`, handles only F24 from the custom client's Back button. It uses a single registered hotkey, no keyboard hook, no network service, and no key logging. Compile it with the .NET Framework C# compiler and System.Windows.Forms reference. Run `--self-test` for routing/layout checks, `--start` when the TV desktop session starts, and `--stop` when that session ends. It has no taskbar window. If another application already owns F24, it reports failure without replacing that registration. The helper does not move focus. All streams still share one Windows session and its active window; click inside the TV's app before navigating it.
 
@@ -34,7 +34,7 @@ Sign the IPA for the target Apple TV using your existing tvOS signing service. S
 
 Connect this app to your existing Sunshine TV instance and test scrolling on a normal webpage, then Left/Right and Back in Telegram's media viewer. Confirm scrolling stops when you release the button or leave the stream. Keep the laptop and iPad on their existing hosts and verify they still show separate displays.
 
-Revision 1 was built, signed through Signulous and installed on Apple TV. Physical Back closed Telegram media, but directional input was reported unreliable. Revision 2 replaces the responder-only direction handling and release-time Back tap with a dedicated press recognizer and adds contextual Back through the Windows companion. Revision 2 still requires a successful Xcode build and physical remote verification. In Telegram's fullscreen video player, Left/Right may seek instead of changing media because that is Telegram's own key binding.
+Revision 3 removes the host-selection Back recognizer from the streaming hierarchy and removes the tap-based stream exit handler. Only a physical Play/Pause press requests a remote-button disconnect. Repeated Back presses continue to send contextual Back. Up and Right keep revision 2's working timing. Down uses an immediate wheel notch and smaller high-resolution steps when held. Edge presses cannot also generate mouse clicks from the same touch contact. Physical remote behavior still requires verification on Apple TV after installation. In Telegram Desktop's fullscreen video player, Left/Right may seek instead of changing media because that is the app's own key binding.
 
 ## Source
 

@@ -1,23 +1,178 @@
+diff --git a/Limelight/Input/RelativeTouchHandler.h b/Limelight/Input/RelativeTouchHandler.h
+index 2f8d9db..ecf77f7 100644
+--- a/Limelight/Input/RelativeTouchHandler.h
++++ b/Limelight/Input/RelativeTouchHandler.h
+@@ -13,6 +13,9 @@ NS_ASSUME_NONNULL_BEGIN
+ @interface RelativeTouchHandler : UIResponder
+ 
+ -(id)initWithView:(StreamView*)view;
++#if TARGET_OS_TV
++- (void)suppressRemoteTouchClick;
++#endif
+ 
+ @end
+ 
+diff --git a/Limelight/Input/RelativeTouchHandler.m b/Limelight/Input/RelativeTouchHandler.m
+index 64d7da4..2af69b4 100644
+--- a/Limelight/Input/RelativeTouchHandler.m
++++ b/Limelight/Input/RelativeTouchHandler.m
+@@ -21,6 +21,8 @@ static const int REFERENCE_HEIGHT = 720;
+     NSUInteger peakTouchCount;
+     
+ #if TARGET_OS_TV
++    BOOL remoteNavigationTouch;
++    NSTimeInterval lastRemoteNavigationTime;
+     UIGestureRecognizer* remotePressRecognizer;
+     UIGestureRecognizer* remoteLongPressRecognizer;
+ #endif
+@@ -35,9 +37,11 @@ static const int REFERENCE_HEIGHT = 720;
+ #if TARGET_OS_TV
+     remotePressRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(remoteButtonPressed:)];
+     remotePressRecognizer.allowedPressTypes = @[@(UIPressTypeSelect)];
++    remotePressRecognizer.allowedTouchTypes = @[];
+     
+     remoteLongPressRecognizer = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(remoteButtonLongPressed:)];
+     remoteLongPressRecognizer.allowedPressTypes = @[@(UIPressTypeSelect)];
++    remoteLongPressRecognizer.allowedTouchTypes = @[];
+     
+     [self->view addGestureRecognizer:remotePressRecognizer];
+     [self->view addGestureRecognizer:remoteLongPressRecognizer];
+@@ -60,11 +64,17 @@ static const int REFERENCE_HEIGHT = 720;
+ 
+ - (void)touchesBegan:(NSSet *)touches withEvent:(UIEvent *)event {
+     touchMoved = false;
++#if TARGET_OS_TV
++    // A physical edge click can have a simultaneous touch-surface contact.
++    // Keep its movement, but never turn that contact into a mouse click/drag.
++    remoteNavigationTouch = [NSDate timeIntervalSinceReferenceDate] - lastRemoteNavigationTime < 0.20;
++    touchMoved = remoteNavigationTouch;
++#endif
+     peakTouchCount = [[event allTouches] count];
+     if ([[event allTouches] count] == 1) {
+         UITouch *touch = [[event allTouches] anyObject];
+         originalLocation = touchLocation = [touch locationInView:view];
+-        if (!isDragging) {
++        if (!isDragging && !touchMoved) {
+             dragTimer = [NSTimer scheduledTimerWithTimeInterval:0.650
+                                                      target:self
+                                                    selector:@selector(onDragStart:)
+@@ -127,7 +137,11 @@ static const int REFERENCE_HEIGHT = 720;
+     if (isDragging) {
+         isDragging = false;
+         LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
+-    } else if (!touchMoved) {
++    } else if (!touchMoved
++#if TARGET_OS_TV
++               && !remoteNavigationTouch
++#endif
++    ) {
+         if (peakTouchCount == 2) {
+             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+                 Log(LOG_D, @"Sending right mouse button press");
+@@ -155,6 +169,10 @@ static const int REFERENCE_HEIGHT = 720;
+         }
+     }
+     
++#if TARGET_OS_TV
++    if ([[event allTouches] count] == [touches count]) remoteNavigationTouch = NO;
++#endif
++
+     // We we're moving from 2+ touches to 1. Synchronize the current position
+     // of the active finger so we don't jump unexpectedly on the next touchesMoved
+     // callback when finger 1 switches on us.
+@@ -178,29 +196,48 @@ static const int REFERENCE_HEIGHT = 720;
+         LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
+     }
+     peakTouchCount = 0;
++#if TARGET_OS_TV
++    remoteNavigationTouch = NO;
++#endif
+ }
+ 
+ #if TARGET_OS_TV
++- (void)suppressRemoteTouchClick {
++    remoteNavigationTouch = YES;
++    lastRemoteNavigationTime = [NSDate timeIntervalSinceReferenceDate];
++    touchMoved = true;
++    [dragTimer invalidate];
++    dragTimer = nil;
++    if (isDragging) {
++        isDragging = false;
++        LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
++    }
++}
++
+ - (void)remoteButtonPressed:(id)sender {
++    if (remoteNavigationTouch) return;
++    // Set on the UI thread before touch-up can queue another mouse click.
++    touchMoved = true;
++    [dragTimer invalidate];
++    dragTimer = nil;
+     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
+-        Log(LOG_D, @"Sending left mouse button press");
+-        
+-        // Mark this as touchMoved to avoid a duplicate press on touch up
+-        self->touchMoved = true;
+-        
+         LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT);
+-        
+-        // Wait 100 ms to simulate a real button press
+         usleep(100 * 1000);
+-            
+         LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
+     });
+ }
+-- (void)remoteButtonLongPressed:(id)sender {
+-    Log(LOG_D, @"Holding left mouse button");
+-    
+-    isDragging = true;
+-    LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT);
++- (void)remoteButtonLongPressed:(UILongPressGestureRecognizer*)sender {
++    if (sender.state == UIGestureRecognizerStateBegan && !remoteNavigationTouch) {
++        touchMoved = true;
++        [dragTimer invalidate];
++        dragTimer = nil;
++        isDragging = true;
++        LiSendMouseButtonEvent(BUTTON_ACTION_PRESS, BUTTON_LEFT);
++    } else if ((sender.state == UIGestureRecognizerStateEnded ||
++                sender.state == UIGestureRecognizerStateCancelled) && isDragging) {
++        isDragging = false;
++        LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, BUTTON_LEFT);
++    }
+ }
+ #endif
+ 
 diff --git a/Limelight/Input/StreamView.h b/Limelight/Input/StreamView.h
-index 9f50010..a05cbbc 100644
+index 9f50010..0155387 100644
 --- a/Limelight/Input/StreamView.h
 +++ b/Limelight/Input/StreamView.h
-@@ -30,6 +30,10 @@
+@@ -15,6 +15,9 @@
+ 
+ - (void) userInteractionBegan;
+ - (void) userInteractionEnded;
++#if TARGET_OS_TV
++- (void) remoteDisconnectRequested;
++#endif
+ 
+ @end
+ 
+@@ -30,6 +33,11 @@
  - (void) showOnScreenControls;
  - (OnScreenControlsLevel) getCurrentOscState;
  
 +#if TARGET_OS_TV
 +- (void) stopTvRemoteInput;
++- (void) installTvRemotePressRecognizerOnView:(UIView*)view;
 +#endif
 +
  #if !TARGET_OS_TV
  - (void) updateCursorLocation:(CGPoint)location isMouse:(BOOL)isMouse;
  #endif
 diff --git a/Limelight/Input/StreamView.m b/Limelight/Input/StreamView.m
-index 7dedeb3..ba980a4 100644
+index 7dedeb3..fd0076d 100644
 --- a/Limelight/Input/StreamView.m
 +++ b/Limelight/Input/StreamView.m
-@@ -15,6 +15,80 @@
+@@ -15,6 +15,84 @@
  #import "AbsoluteTouchHandler.h"
  #import "KeyboardInputField.h"
  
@@ -32,7 +187,7 @@ index 7dedeb3..ba980a4 100644
 +// This recognizer deliberately ignores touches: swipes still move the pointer.
 +@interface TvRemotePressRecognizer : UIGestureRecognizer
 +@property(nonatomic, weak) StreamView* remoteView;
-+@property(nonatomic, strong) NSMutableSet<UIPress*>* heldPresses;
++@property(nonatomic, strong) NSMapTable<UIPress*, NSNumber*>* heldPresses;
 +@end
 +
 +@implementation TvRemotePressRecognizer
@@ -40,9 +195,9 @@ index 7dedeb3..ba980a4 100644
 +    self = [super initWithTarget:nil action:nil];
 +    if (self) {
 +        self.remoteView = view;
-+        self.heldPresses = [NSMutableSet set];
++        self.heldPresses = [NSMapTable strongToStrongObjectsMapTable];
 +        self.allowedPressTypes = @[@(UIPressTypeUpArrow), @(UIPressTypeDownArrow),
-+            @(UIPressTypeLeftArrow), @(UIPressTypeRightArrow), @(UIPressTypeMenu)];
++            @(UIPressTypeLeftArrow), @(UIPressTypeRightArrow), @(UIPressTypeMenu), @(UIPressTypePlayPause)];
 +        self.allowedTouchTypes = @[];
 +        self.cancelsTouchesInView = NO;
 +        self.delaysTouchesBegan = NO;
@@ -50,7 +205,10 @@ index 7dedeb3..ba980a4 100644
 +    }
 +    return self;
 +}
-+- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer*)other { return NO; }
++- (BOOL)canPreventGestureRecognizer:(UIGestureRecognizer*)other {
++    // A Menu recognizer in an ancestor must not also navigate out of a stream.
++    return [other.allowedPressTypes containsObject:@(UIPressTypeMenu)];
++}
 +- (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer*)other { return NO; }
 +- (void)pressesBegan:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
 +    for (UIPress* press in presses) {
@@ -58,8 +216,8 @@ index 7dedeb3..ba980a4 100644
 +            [self ignorePress:press forEvent:event];
 +            continue;
 +        }
-+        if (![self.heldPresses containsObject:press]) {
-+            [self.heldPresses addObject:press];
++        if ([self.heldPresses objectForKey:press] == nil) {
++            [self.heldPresses setObject:@(press.type) forKey:press];
 +            [self.remoteView handleTvRemotePressType:press.type down:YES];
 +        }
 +    }
@@ -71,9 +229,10 @@ index 7dedeb3..ba980a4 100644
 +- (void)pressesChanged:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event { }
 +- (void)pressesEnded:(NSSet<UIPress*>*)presses withEvent:(UIPressesEvent*)event {
 +    for (UIPress* press in presses) {
-+        if ([self.heldPresses containsObject:press]) {
-+            [self.remoteView handleTvRemotePressType:press.type down:NO];
-+            [self.heldPresses removeObject:press];
++        NSNumber* originalType = [self.heldPresses objectForKey:press];
++        if (originalType != nil) {
++            [self.remoteView handleTvRemotePressType:originalType.integerValue down:NO];
++            [self.heldPresses removeObjectForKey:press];
 +        }
 +    }
 +    if (self.heldPresses.count == 0 && self.state == UIGestureRecognizerStateBegan) {
@@ -98,7 +257,7 @@ index 7dedeb3..ba980a4 100644
  static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  
  @implementation StreamView {
-@@ -44,6 +118,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -44,6 +122,13 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      BOOL hasUserInteracted;
      
      NSDictionary<NSString *, NSNumber *> *dictCodes;
@@ -112,21 +271,25 @@ index 7dedeb3..ba980a4 100644
  }
  
  - (void) setupStreamView:(ControllerSupport*)controllerSupport
-@@ -65,6 +146,9 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -65,6 +150,8 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
  #if TARGET_OS_TV
      // tvOS requires RelativeTouchHandler to manage Apple Remote input
      self->touchHandler = [[RelativeTouchHandler alloc] initWithView:self];
 +    tvRemoteDirectionsDown = [NSMutableSet set];
 +    tvRemoteKeyQueue = dispatch_queue_create("org.moonlight.tv.remote-keys", DISPATCH_QUEUE_SERIAL);
-+    [self addGestureRecognizer:[[TvRemotePressRecognizer alloc] initWithView:self]];
  #else
      // iOS uses RelativeTouchHandler or AbsoluteTouchHandler depending on user preference
      if (settings.absoluteTouchMode) {
-@@ -547,11 +631,102 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -547,11 +634,113 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      }
  }
  
 +#if TARGET_OS_TV
++- (void)installTvRemotePressRecognizerOnView:(UIView*)view {
++    // The root view also receives presses while a child view has focus.
++    [view addGestureRecognizer:[[TvRemotePressRecognizer alloc] initWithView:self]];
++}
++
 +- (void)stopTvRemoteInput {
 +    [tvRemoteRepeatTimer invalidate];
 +    tvRemoteRepeatTimer = nil;
@@ -153,7 +316,7 @@ index 7dedeb3..ba980a4 100644
 +- (void)sendTvRemoteDirection:(UIPressType)type {
 +    switch (type) {
 +        case UIPressTypeUpArrow: LiSendScrollEvent(1); break;
-+        case UIPressTypeDownArrow: LiSendScrollEvent(-1); break;
++        case UIPressTypeDownArrow: LiSendHighResScrollEvent(-20); break;
 +        case UIPressTypeLeftArrow: [self sendTvRemoteKeyTap:0x25]; break;
 +        case UIPressTypeRightArrow: [self sendTvRemoteKeyTap:0x27]; break;
 +        default: break;
@@ -161,14 +324,6 @@ index 7dedeb3..ba980a4 100644
 +}
 +
 +- (void)handleTvRemotePressType:(UIPressType)type down:(BOOL)down {
-+    if (type == UIPressTypeMenu) {
-+        if (down) {
-+            // The TV-only host helper chooses browser Back or Escape using
-+            // the foreground app. Never send both commands for one press.
-+            [self sendTvRemoteKeyTap:0x87]; // F24
-+        }
-+        return;
-+    }
 +    NSNumber* direction = @(type);
 +    if (!down) {
 +        [tvRemoteDirectionsDown removeObject:direction];
@@ -178,17 +333,30 @@ index 7dedeb3..ba980a4 100644
 +        }
 +        return;
 +    }
-+    if ([tvRemoteDirectionsDown containsObject:direction]) {
++    if ([tvRemoteDirectionsDown containsObject:direction]) return;
++    [tvRemoteDirectionsDown addObject:direction];
++    if (type == UIPressTypeMenu) {
++        [self sendTvRemoteKeyTap:0x87]; // F24: contextual Back, never disconnect
 +        return;
 +    }
-+    [tvRemoteDirectionsDown addObject:direction];
++    if (type == UIPressTypePlayPause) {
++        [interactionDelegate remoteDisconnectRequested];
++        return;
++    }
++    [(RelativeTouchHandler*)touchHandler suppressRemoteTouchClick];
 +    [tvRemoteRepeatTimer invalidate];
 +    tvRemoteRepeatDirection = type;
-+    [self sendTvRemoteDirection:type];
-+
-+    const BOOL scroll = type == UIPressTypeUpArrow || type == UIPressTypeDownArrow;
++    const BOOL smoothDown = type == UIPressTypeDownArrow;
++    if (smoothDown) {
++        // Keep the working Up/Right timing. Down repeats in smaller wheel steps.
++        LiSendHighResScrollEvent(-120);
++    } else {
++        [self sendTvRemoteDirection:type];
++    }
 +    __weak StreamView* weakSelf = self;
-+    tvRemoteRepeatTimer = [NSTimer timerWithTimeInterval:scroll ? 0.10 : 0.18
++    const NSTimeInterval interval = smoothDown ? 1.0 / 60.0 :
++        (type == UIPressTypeUpArrow ? 0.10 : 0.18);
++    tvRemoteRepeatTimer = [NSTimer timerWithTimeInterval:interval
 +        repeats:YES block:^(NSTimer* timer) {
 +            StreamView* view = weakSelf;
 +            if (view == nil || view.window == nil ||
@@ -199,14 +367,15 @@ index 7dedeb3..ba980a4 100644
 +            }
 +            [view sendTvRemoteDirection:type];
 +        }];
-+    tvRemoteRepeatTimer.fireDate = [NSDate dateWithTimeIntervalSinceNow:0.28];
++    tvRemoteRepeatTimer.fireDate = [NSDate dateWithTimeIntervalSinceNow:smoothDown ? 0.18 : 0.28];
 +    [[NSRunLoop mainRunLoop] addTimer:tvRemoteRepeatTimer forMode:NSRunLoopCommonModes];
 +}
 +
 +- (BOOL)isTvRemoteNavigationPress:(UIPress*)press API_AVAILABLE(tvos(13.4)) {
 +    return press.key == nil && (press.type == UIPressTypeUpArrow ||
 +        press.type == UIPressTypeDownArrow || press.type == UIPressTypeLeftArrow ||
-+        press.type == UIPressTypeRightArrow || press.type == UIPressTypeMenu);
++        press.type == UIPressTypeRightArrow || press.type == UIPressTypeMenu ||
++        press.type == UIPressTypePlayPause);
 +}
 +
 +#endif
@@ -225,7 +394,7 @@ index 7dedeb3..ba980a4 100644
              // For now, we'll treated it as handled if we handle at least one of the
              // UIPress events inside the set.
              if ([KeyboardSupport sendKeyEventForPress:press down:YES]) {
-@@ -571,6 +746,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
+@@ -571,6 +760,12 @@ static const double X1_MOUSE_SPEED_DIVISOR = 2.5;
      
      if (@available(iOS 13.4, tvOS 13.4, *)) {
          for (UIPress* press in presses) {
@@ -238,20 +407,51 @@ index 7dedeb3..ba980a4 100644
              // For now, we'll treated it as handled if we handle at least one of the
              // UIPress events inside the set.
              if ([KeyboardSupport sendKeyEventForPress:press down:NO]) {
+diff --git a/Limelight/ViewControllers/MainFrameViewController.m b/Limelight/ViewControllers/MainFrameViewController.m
+index 169bb13..d684902 100644
+--- a/Limelight/ViewControllers/MainFrameViewController.m
++++ b/Limelight/ViewControllers/MainFrameViewController.m
+@@ -291,7 +291,7 @@ static NSMutableSet* hostList;
+ #if TARGET_OS_TV
+     // Remove the menu button intercept to allow the app to exit
+     // when at the host selection view.
+-    [self.navigationController.view removeGestureRecognizer:_menuRecognizer];
++    [self.view removeGestureRecognizer:_menuRecognizer];
+ #endif
+     
+     [_appManager stopRetrieving];
+@@ -343,7 +343,7 @@ static NSMutableSet* hostList;
+     
+ #if TARGET_OS_TV
+     // Intercept the menu key to go back to the host page
+-    [self.navigationController.view addGestureRecognizer:_menuRecognizer];
++    [self.view addGestureRecognizer:_menuRecognizer];
+ #endif
+     
+     // If we are online, paired, and have a cached app list, skip straight
+@@ -954,6 +954,7 @@ static NSMutableSet* hostList;
+     _menuRecognizer = [[UITapGestureRecognizer alloc] init];
+     [_menuRecognizer addTarget:self action: @selector(showHostSelectionView)];
+     _menuRecognizer.allowedPressTypes = [[NSArray alloc] initWithObjects:[NSNumber numberWithLong:UIPressTypeMenu], nil];
++    _menuRecognizer.allowedTouchTypes = @[];
+     
+     self.navigationController.navigationBar.titleTextAttributes = [NSDictionary dictionaryWithObject:[UIColor whiteColor] forKey:NSForegroundColorAttributeName];
+ #endif
 diff --git a/Limelight/ViewControllers/StreamFrameViewController.m b/Limelight/ViewControllers/StreamFrameViewController.m
-index a4c8f34..5109cf1 100644
+index a4c8f34..983b48e 100644
 --- a/Limelight/ViewControllers/StreamFrameViewController.m
 +++ b/Limelight/ViewControllers/StreamFrameViewController.m
-@@ -36,8 +36,6 @@
+@@ -36,9 +36,6 @@
      TemporarySettings *_settings;
      NSTimer *_inactivityTimer;
      NSTimer *_statsUpdateTimer;
 -    UITapGestureRecognizer *_menuTapGestureRecognizer;
 -    UITapGestureRecognizer *_menuDoubleTapGestureRecognizer;
-     UITapGestureRecognizer *_playPauseTapGestureRecognizer;
+-    UITapGestureRecognizer *_playPauseTapGestureRecognizer;
      UITextView *_overlayView;
      UILabel *_stageLabel;
-@@ -56,6 +54,9 @@
+     UILabel *_tipLabel;
+@@ -56,6 +53,9 @@
  - (void)viewDidAppear:(BOOL)animated
  {
      [super viewDidAppear:animated];
@@ -261,7 +461,7 @@ index a4c8f34..5109cf1 100644
      
  #if !TARGET_OS_TV
      [[self revealViewController] setPrimaryViewController:self];
-@@ -63,11 +64,6 @@
+@@ -63,12 +63,7 @@
  }
  
  #if TARGET_OS_TV
@@ -270,10 +470,12 @@ index a4c8f34..5109cf1 100644
 -    Log(LOG_I, @"Menu double-pressed -- backing out of stream");
 -    [self returnToMainFrame];
 -}
- - (void)controllerPlayPauseButtonPressed:(id)sender {
+-- (void)controllerPlayPauseButtonPressed:(id)sender {
++- (void)remoteDisconnectRequested {
      Log(LOG_I, @"Play/Pause button pressed -- backing out of stream");
      [self returnToMainFrame];
-@@ -111,21 +107,12 @@
+ }
+@@ -111,22 +106,7 @@
      [_streamView setupStreamView:_controllerSupport interactionDelegate:self config:self.streamConfig];
      
  #if TARGET_OS_TV
@@ -281,22 +483,23 @@ index a4c8f34..5109cf1 100644
 -        _menuTapGestureRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllerPauseButtonPressed:)];
 -        _menuTapGestureRecognizer.allowedPressTypes = @[@(UIPressTypeMenu)];
 -
-+    if (!_playPauseTapGestureRecognizer) {
-         _playPauseTapGestureRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllerPlayPauseButtonPressed:)];
-         _playPauseTapGestureRecognizer.allowedPressTypes = @[@(UIPressTypePlayPause)];
-         
+-        _playPauseTapGestureRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllerPlayPauseButtonPressed:)];
+-        _playPauseTapGestureRecognizer.allowedPressTypes = @[@(UIPressTypePlayPause)];
+-        
 -        _menuDoubleTapGestureRecognizer = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(controllerPauseButtonDoublePressed:)];
 -        _menuDoubleTapGestureRecognizer.numberOfTapsRequired = 2;
 -        [_menuTapGestureRecognizer requireGestureRecognizerToFail:_menuDoubleTapGestureRecognizer];
 -        _menuDoubleTapGestureRecognizer.allowedPressTypes = @[@(UIPressTypeMenu)];
-     }
-     
+-    }
+-    
 -    [self.view addGestureRecognizer:_menuTapGestureRecognizer];
 -    [self.view addGestureRecognizer:_menuDoubleTapGestureRecognizer];
-     [self.view addGestureRecognizer:_playPauseTapGestureRecognizer];
+-    [self.view addGestureRecognizer:_playPauseTapGestureRecognizer];
++    [_streamView installTvRemotePressRecognizerOnView:self.view];
  
  #else
-@@ -306,6 +293,9 @@
+     _exitSwipeRecognizer = [[UIScreenEdgePanGestureRecognizer alloc] initWithTarget:self action:@selector(edgeSwiped)];
+@@ -306,6 +286,9 @@
  }
  
  - (void) returnToMainFrame {
@@ -306,7 +509,7 @@ index a4c8f34..5109cf1 100644
      // Reset display mode back to default
      [self updatePreferredDisplayMode:NO];
      
-@@ -317,6 +307,9 @@
+@@ -317,6 +300,9 @@
  
  // This will fire if the user opens control center or gets a low battery message
  - (void)applicationWillResignActive:(NSNotification *)notification {
@@ -316,7 +519,7 @@ index a4c8f34..5109cf1 100644
      if (_inactivityTimer != nil) {
          [_inactivityTimer invalidate];
      }
-@@ -397,6 +390,9 @@
+@@ -397,6 +383,9 @@
      
      dispatch_async(dispatch_get_main_queue(), ^{
          // Allow the display to go to sleep now
