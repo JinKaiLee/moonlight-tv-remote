@@ -13,6 +13,31 @@ private struct SeededRandom: RandomNumberGenerator {
 }
 
 final class ArithmeticCoreTests: XCTestCase {
+    func testRaisedKeypadFitsTheIPhoneAndMovesWithoutShrinkingTouchTargets() throws {
+        let low = KeypadPlacement(width: 393, height: 705, elevation: 0)
+        let high = KeypadPlacement(width: 393, height: 705, elevation: 1)
+        XCTAssertEqual(high.diameter, 76)
+        XCTAssertEqual(high.width, 280)
+        XCTAssertGreaterThan(high.bottomGap, low.bottomGap + 70)
+        XCTAssertEqual(high.height, low.height)
+        XCTAssertGreaterThanOrEqual(705 - high.bottomGap - high.height, 180)
+        for size in [(320.0, 454.0), (375, 579), (393, 705), (430, 755)] {
+            let placement = KeypadPlacement(width: size.0, height: size.1, elevation: 1)
+            XCTAssertGreaterThanOrEqual(placement.diameter, 44)
+            XCTAssertLessThanOrEqual(placement.width, size.0 - 48)
+            XCTAssertLessThanOrEqual(placement.height + placement.bottomGap + 180, size.1 + 1)
+        }
+        XCTAssertEqual(KeypadPlacement(width: 393, height: 705, elevation: -100), low)
+        XCTAssertEqual(KeypadPlacement(width: 393, height: 705, elevation: 100), high)
+    }
+    func testKeypadPreferencesRoundTripSeparatelyFromGameDifficulty() throws {
+        var preferences = AnswerInputPreferences()
+        XCTAssertEqual(preferences.style, .raised)
+        preferences.elevation = 0.2
+        preferences.style = .system
+        let saved = try JSONEncoder().encode(preferences)
+        XCTAssertEqual(try JSONDecoder().decode(AnswerInputPreferences.self, from: saved), preferences)
+    }
     func testEveryOperationHonorsItsRangesAndEquation() throws {
         var random = SeededRandom()
         for operation in MathOperation.allCases {

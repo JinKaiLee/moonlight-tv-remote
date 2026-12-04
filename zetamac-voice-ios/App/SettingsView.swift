@@ -47,6 +47,20 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
+                Picker("Answer keypad", selection: $model.inputPreferences.style) {
+                    ForEach(AnswerKeypadStyle.allCases) { style in Text(style.title).tag(style) }
+                }.pickerStyle(.segmented).accessibilityIdentifier("keypadStylePicker")
+                if model.inputPreferences.style == .raised {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Keypad height")
+                        Slider(value: $model.inputPreferences.elevation, in: 0...1, step: 0.05)
+                            .accessibilityLabel("Keypad height").accessibilityIdentifier("keypadHeightSlider")
+                        HStack { Text("Lower"); Spacer(); Text("Higher") }.font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } header: { Text("Keypad & comfort") }
+              footer: { Text("Raised circles place familiar, generously spaced keys nearer the middle of your iPhone. Your preferred height is saved automatically.") }
+            Section {
                 Toggle("Automatic speech", isOn: $model.preferences.automaticSpeech)
                     .accessibilityIdentifier("settingsAutoSpeech")
                 NavigationLink { VoicePickerView() } label: {

@@ -1,5 +1,37 @@
 import Foundation
 
+public enum AnswerKeypadStyle: String, Codable, CaseIterable, Identifiable, Sendable {
+    case raised, system
+    public var id: String { rawValue }
+    public var title: String { self == .raised ? "Raised circles" : "iOS keypad" }
+}
+
+public struct AnswerInputPreferences: Codable, Equatable, Sendable {
+    public var style = AnswerKeypadStyle.raised
+    public var elevation = 0.95
+    public init() {}
+}
+
+// Protect the question and bottom controls while positioning the keys higher.
+public struct KeypadPlacement: Equatable, Sendable {
+    public let diameter: Double
+    public let columnGap: Double
+    public let rowGap: Double
+    public let bottomGap: Double
+    public var width: Double { diameter * 3 + columnGap * 2 }
+    public var height: Double { diameter * 4 + rowGap * 3 }
+    public init(width: Double, height: Double, elevation: Double) {
+        diameter = min(76, max(44, (width - 100) / 3), max(44, (height - 320) / 4))
+        columnGap = min(26, max(12, (width - 32 - diameter * 3) / 2))
+        rowGap = diameter >= 68 ? 20 : 10
+        let keypadHeight = diameter * 4 + rowGap * 3
+        let highest = max(0, height - 180 - keypadHeight)
+        let lowest = min(80, highest)
+        let amount = elevation.isFinite ? min(1, max(0, elevation)) : 0.95
+        bottomGap = lowest + (highest - lowest) * amount
+    }
+}
+
 public enum MathOperation: String, Codable, CaseIterable, Identifiable, Sendable {
     case addition, subtraction, multiplication, division
     public var id: String { rawValue }

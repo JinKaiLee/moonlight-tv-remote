@@ -121,6 +121,8 @@ struct GameView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         ZStack {
+            if model.inputPreferences.style == .raised { ComfortablePracticeView() }
+            else {
             VStack(spacing: 10) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -179,6 +181,7 @@ struct GameView: View {
             }
             .padding(.horizontal, 24).padding(.bottom, 8)
             .accessibilityHidden(model.phase == .paused)
+            }
             if model.phase == .paused {
                 VStack(spacing: 22) {
                     Image(systemName: "pause.circle").font(.system(size: 45)).foregroundStyle(.secondary)
@@ -207,9 +210,11 @@ struct GameView: View {
 
 // Keep one native input view alive across questions. Reconcile the answer inside
 // the editing event so accepting a correct answer clears the field immediately.
-private struct NumericAnswerField: UIViewRepresentable {
+struct NumericAnswerField: UIViewRepresentable {
     let text: String
     let active: Bool
+    var systemKeyboard = true
+    var fontSize: CGFloat = 48
     let onEdit: (String) -> String
 
     func makeCoordinator() -> Coordinator { Coordinator(onEdit: onEdit) }
@@ -217,12 +222,15 @@ private struct NumericAnswerField: UIViewRepresentable {
         let field = UITextField()
         field.placeholder = "Answer"
         field.keyboardType = .numberPad
+        if !systemKeyboard { field.inputView = UIView(frame: .zero) }
+        field.inputAssistantItem.leadingBarButtonGroups = []
+        field.inputAssistantItem.trailingBarButtonGroups = []
         field.autocorrectionType = .no
         field.spellCheckingType = .no
         field.autocapitalizationType = .none
         field.textAlignment = .center
         field.tintColor = UIColor(red: 0.04, green: 0.58, blue: 0.48, alpha: 1)
-        field.font = .monospacedDigitSystemFont(ofSize: 48, weight: .regular)
+        field.font = .monospacedDigitSystemFont(ofSize: fontSize, weight: .regular)
         field.adjustsFontSizeToFitWidth = true
         field.minimumFontSize = 24
         field.accessibilityLabel = "Answer"

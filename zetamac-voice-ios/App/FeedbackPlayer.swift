@@ -37,6 +37,7 @@ final class FeedbackPlayer {
     private var players: [Cue: AVAudioPlayer] = [:]
     private var releaseTask: Task<Void, Never>?
     private let silent: Bool
+    private let keyHaptic = UISelectionFeedbackGenerator()
     init(silent: Bool) {
         self.silent = silent
         guard !silent else { return }
@@ -48,6 +49,11 @@ final class FeedbackPlayer {
         }
     }
     deinit { releaseTask?.cancel() }
+    func keyTap(preferences: FeedbackPreferences) {
+        guard !silent, preferences.haptics else { return }
+        keyHaptic.selectionChanged()
+        keyHaptic.prepare()
+    }
     func play(_ cue: Cue, preferences: FeedbackPreferences) {
         guard !silent else { return }
         if preferences.haptics {

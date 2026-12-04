@@ -13,6 +13,10 @@ struct InstalledVoice: Identifiable {
 final class PracticeModel: ObservableObject {
     @AppStorage("zetamac.preferences.v1") private var archivedPreferences = Data()
     @AppStorage("zetamac.feedback.v1") private var archivedFeedback = Data()
+    @AppStorage("zetamac.input.v1") private var archivedInput = Data()
+    @Published var inputPreferences = AnswerInputPreferences() {
+        didSet { if let data = try? JSONEncoder().encode(inputPreferences) { archivedInput = data } }
+    }
     @Published var feedbackPreferences = FeedbackPreferences() {
         didSet { if let data = try? JSONEncoder().encode(feedbackPreferences) { archivedFeedback = data } }
     }
@@ -58,17 +62,22 @@ final class PracticeModel: ObservableObject {
         if testing && arguments.contains("-reset-history") { try? FileManager.default.removeItem(at: historyStore.url) }
         do { archive = try historyStore.load() }
         catch { historyCanBeSaved = false; storageError = "Saved history couldn't be read. Your existing file has been kept safe." }
-        if arguments.contains("-reset-preferences") { archivedPreferences = Data(); archivedFeedback = Data() }
+        if arguments.contains("-reset-preferences") { archivedPreferences = Data(); archivedFeedback = Data(); archivedInput = Data() }
         if let saved = try? JSONDecoder().decode(PracticePreferences.self, from: archivedPreferences) {
             preferences = saved
         }
         if let saved = try? JSONDecoder().decode(FeedbackPreferences.self, from: archivedFeedback) { feedbackPreferences = saved }
+        if let saved = try? JSONDecoder().decode(AnswerInputPreferences.self, from: archivedInput) { inputPreferences = saved }
+        if testing && arguments.contains("-system-keypad") { inputPreferences.style = .system }
         if isUITesting && arguments.contains("-single-question") {
             var test = PracticePreferences()
             test.rules = [.init(operation: .addition, firstMinimum: 1, firstMaximum: 1, secondMinimum: 1, secondMaximum: 1)]
             if let position = arguments.firstIndex(of: "-test-duration"), arguments.indices.contains(position + 1),
                let duration = Int(arguments[position + 1]) { test.durationSeconds = duration }
             preferences = test
+        }
+        if testing && arguments.contains("-two-digit-question") {
+            preferences.rules = [.init(operation: .addition, firstMinimum: 6, firstMaximum: 6, secondMinimum: 6, secondMaximum: 6)]
         }
         speech.onRequest = { [weak self] _ in self?.speechRequestCount += 1 }
         speech.onError = { [weak self] message in self?.speechError = message }
@@ -84,6 +93,17 @@ final class PracticeModel: ObservableObject {
     var currentRecord: GameRecord? { guard let id = session?.id else { return nil }; return archive.games.first { $0.id == id } }
     func navigationFeedback() { feedback.play(.navigation, preferences: feedbackPreferences) }
     func previewCelebration() { feedback.play(.record, preferences: feedbackPreferences) }
+    func pressDigit(_ digit: Int) {
+        guard phase == .running, (0...9).contains(digit) else { return }
+        feedback.keyTap(preferences: feedbackPreferences)
+        updateAnswer(answer + String(digit))
+    }
+    func eraseDigit() {
+        guard phase == .running else { return }
+        feedback.keyTap(preferences: feedbackPreferences)
+        updateAnswer(String(answer.dropLast()))
+    }
+    func clearAnswer() { updateAnswer("") }
     func practiceAgain(_ game: GameRecord) {
         preferences.durationSeconds = game.preferences.durationSeconds
         preferences.rules = game.preferences.rules

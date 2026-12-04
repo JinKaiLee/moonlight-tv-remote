@@ -5,7 +5,7 @@ final class ZetamacVoiceUITests: XCTestCase {
 
     private func launch(singleQuestion: Bool = true, duration: Int = 60, reset: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-ui-testing"]
+        app.launchArguments = ["-ui-testing", "-system-keypad"]
         if reset { app.launchArguments += ["-reset-preferences", "-reset-history"] }
         if singleQuestion { app.launchArguments += ["-single-question", "-test-duration", String(duration)] }
         app.launch()
@@ -80,7 +80,7 @@ final class ZetamacVoiceUITests: XCTestCase {
         let switchedOff = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: toggle)
         XCTAssertEqual(XCTWaiter.wait(for: [switchedOff], timeout: 5), .completed)
         let dark = app.segmentedControls["appearancePicker"].buttons["Dark"]
-        for _ in 0..<3 where !dark.isHittable { app.swipeUp() }
+        for _ in 0..<6 where !dark.isHittable { app.swipeUp() }
         dark.tap()
         screenshot(app, "Settings-dark")
         app.buttons["settingsDone"].tap()
@@ -91,7 +91,7 @@ final class ZetamacVoiceUITests: XCTestCase {
         XCTAssertTrue(app.switches["settingsAutoSpeech"].waitForExistence(timeout: 4))
         XCTAssertEqual(app.switches["settingsAutoSpeech"].value as? String, "0")
         let selectedDark = app.segmentedControls["appearancePicker"].buttons["Dark"]
-        for _ in 0..<3 where !selectedDark.isHittable { app.swipeUp() }
+        for _ in 0..<6 where !selectedDark.isHittable { app.swipeUp() }
         XCTAssertTrue(selectedDark.isSelected)
     }
     func testSavedHistorySurvivesRelaunchAndRecordCelebratesOnlyOnce() throws {
@@ -138,5 +138,63 @@ final class ZetamacVoiceUITests: XCTestCase {
         app.buttons["Back to setup"].tap()
         app.tabBars.buttons["Progress"].tap()
         screenshot(app, "Progress")
+    }
+    func testRaisedCircularKeypadFastAnswersDeletionAndSavedHeight() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-reset-preferences", "-reset-history", "-single-question", "-two-digit-question", "-test-duration", "600"]
+        app.launch()
+        app.buttons["startButton"].tap()
+        let one = app.buttons["keypadDigit-1"]
+        XCTAssertTrue(one.waitForExistence(timeout: 8))
+        let two = app.buttons["keypadDigit-2"]
+        let zero = app.buttons["keypadDigit-0"]
+        let originalY = one.frame.minY
+        XCTAssertGreaterThanOrEqual(one.frame.width, 70)
+        XCTAssertGreaterThanOrEqual(one.frame.height, 70)
+        XCTAssertLessThan(one.frame.midY, app.frame.height * 0.5)
+        XCTAssertLessThan(zero.frame.maxY, app.frame.height * 0.85)
+        XCTAssertEqual(two.frame.midX, zero.frame.midX, accuracy: 1)
+        screenshot(app, "Raised-keypad-light")
+        one.tap()
+        XCTAssertEqual(app.textFields["answerField"].value as? String, "1")
+        app.buttons["keypadDigit-9"].tap()
+        XCTAssertEqual(app.textFields["answerField"].value as? String, "19")
+        XCTAssertEqual(app.staticTexts["scoreValue"].label, "0")
+        app.buttons["keypadDelete"].tap()
+        XCTAssertEqual(app.textFields["answerField"].value as? String, "1")
+        two.tap()
+        expectLabel(app.staticTexts["scoreValue"], "1")
+        expectLabel(app.staticTexts["speechRequestCount"], "Speech requests: 2")
+        XCTAssertTrue(one.isHittable)
+        one.tap(); two.tap()
+        expectLabel(app.staticTexts["scoreValue"], "2")
+        XCTAssertTrue(["", "Answer"].contains(app.textFields["answerField"].value as? String ?? ""))
+        app.buttons["pauseButton"].tap()
+        app.buttons["Voice & appearance"].tap()
+        let height = app.sliders["keypadHeightSlider"]
+        XCTAssertTrue(height.waitForExistence(timeout: 5))
+        height.adjust(toNormalizedSliderPosition: 0.1)
+        let savedHeight = height.value as? String
+        let dark = app.segmentedControls["appearancePicker"].buttons["Dark"]
+        for _ in 0..<6 where !dark.isHittable { app.swipeUp() }
+        dark.tap()
+        app.buttons["settingsDone"].tap()
+        app.buttons["resumeButton"].tap()
+        XCTAssertTrue(one.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(one.frame.minY, originalY + 30)
+        let loweredY = one.frame.minY
+        screenshot(app, "Raised-keypad-lower-dark")
+        app.terminate()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+        app.buttons["openSettingsButton"].tap()
+        XCTAssertTrue(app.segmentedControls["keypadStylePicker"].buttons["Raised circles"].isSelected)
+        XCTAssertEqual(app.sliders["keypadHeightSlider"].value as? String, savedHeight)
+        app.buttons["settingsDone"].tap()
+        app.buttons["startButton"].tap()
+        XCTAssertTrue(one.waitForExistence(timeout: 5))
+        XCTAssertEqual(one.frame.minY, loweredY, accuracy: 3)
+        one.tap(); two.tap()
+        expectLabel(app.staticTexts["scoreValue"], "1")
     }
 }
