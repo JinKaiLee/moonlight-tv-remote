@@ -144,6 +144,7 @@ final class ZetamacVoiceUITests: XCTestCase {
         app.launchArguments = ["-ui-testing", "-reset-preferences", "-reset-history", "-single-question", "-two-digit-question", "-test-duration", "600"]
         app.launch()
         app.buttons["startButton"].tap()
+        screenshot(app, "Raised-keypad-initial")
         let one = app.buttons["keypadDigit-1"]
         XCTAssertTrue(one.waitForExistence(timeout: 8))
         let two = app.buttons["keypadDigit-2"]

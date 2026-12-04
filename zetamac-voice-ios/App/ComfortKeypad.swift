@@ -90,7 +90,7 @@ private struct CircularAnswerKeypad: View {
                     .accessibilityIdentifier("keypadDelete")
                     .accessibilityAction(named: Text("Clear answer")) { model.clearAnswer() }
             }
-        }.accessibilityIdentifier("raisedKeypad")
+        }
     }
     private func digit(_ number: Int) -> some View {
         Button { model.pressDigit(number) } label: {
