@@ -23,7 +23,7 @@ struct RootView: View {
             }
             .onChange(of: model.preferences.automaticSpeech) { _, _ in model.automaticSpeechChanged() }
             .onChange(of: scenePhase) { _, next in if next != .active { model.pause() } }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .overlay(alignment: .bottomLeading) {
                 if model.isUITesting {
                     VStack(spacing: 0) {
                     Text("Speech requests: \(model.speechRequestCount)")
@@ -31,7 +31,7 @@ struct RootView: View {
                         .accessibilityIdentifier("speechRequestCount")
                     Text("Record celebrations: \(model.recordCelebrationCount)")
                         .font(.caption2).accessibilityIdentifier("recordCelebrationCount")
-                    }
+                    }.opacity(0.01).allowsHitTesting(false)
                 }
             }
     }
@@ -105,6 +105,7 @@ struct SetupView: View {
             } footer: { Text("Every new question can be spoken automatically. Works offline.").multilineTextAlignment(.center).frame(maxWidth: .infinity) }
         }
         .navigationTitle("Practice setup")
+        .onAppear { model.navigationFeedback() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showingSettings = true } label: { Image(systemName: "slider.horizontal.3") }
@@ -282,7 +283,6 @@ struct ResultsView: View {
                 NavigationLink { GameDetailView(game: game) } label: {
                     Label("View saved session", systemImage: "clock.arrow.circlepath")
                 }.accessibilityIdentifier("savedSessionButton")
-                    .simultaneousGesture(TapGesture().onEnded { model.navigationFeedback() })
             }
             if let error = model.storageError { Text(error).font(.caption).foregroundStyle(.red) }
         }.frame(maxWidth: .infinity).padding(24)

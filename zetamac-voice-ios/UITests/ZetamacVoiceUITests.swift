@@ -21,6 +21,11 @@ final class ZetamacVoiceUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
     }
+    private func enterAnswer(_ app: XCUIApplication) {
+        let field = app.textFields["answerField"]
+        field.tap()
+        field.typeText("2")
+    }
     func testAutomaticSpeechAdvanceRepeatAndPersistentKeyboard() throws {
         let app = launch(duration: 600)
         screenshot(app, "Setup")
@@ -31,7 +36,7 @@ final class ZetamacVoiceUITests: XCTestCase {
         expectLabel(app.staticTexts["speechRequestCount"], "Speech requests: 1")
         XCTAssertEqual(app.staticTexts["question"].label, "1 plus 1")
         screenshot(app, "Practice-light")
-        app.keyboards.keys["2"].tap()
+        enterAnswer(app)
         expectLabel(app.staticTexts["scoreValue"], "1")
         expectLabel(app.staticTexts["speechRequestCount"], "Speech requests: 2")
         XCTAssertTrue(app.keyboards.firstMatch.exists)
@@ -39,7 +44,7 @@ final class ZetamacVoiceUITests: XCTestCase {
         app.buttons["repeatButton"].tap()
         expectLabel(app.staticTexts["speechRequestCount"], "Speech requests: 3")
         app.buttons["autoSpeechButton"].tap()
-        app.keyboards.keys["2"].tap()
+        enterAnswer(app)
         expectLabel(app.staticTexts["scoreValue"], "2")
         XCTAssertEqual(app.staticTexts["speechRequestCount"].label, "Speech requests: 3")
         XCTAssertTrue(app.keyboards.firstMatch.exists)
@@ -93,7 +98,7 @@ final class ZetamacVoiceUITests: XCTestCase {
         let app = launch(duration: 600)
         app.buttons["startButton"].tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        app.keyboards.keys["2"].tap()
+        enterAnswer(app)
         expectLabel(app.staticTexts["scoreValue"], "1")
         app.buttons["pauseButton"].tap()
         app.buttons["End session"].tap()
@@ -107,6 +112,7 @@ final class ZetamacVoiceUITests: XCTestCase {
         XCTAssertTrue(savedGame.waitForExistence(timeout: 5))
         screenshot(app, "History-saved")
         savedGame.tap()
+        XCTAssertTrue(app.navigationBars["Session details"].waitForExistence(timeout: 5))
         let solved = app.staticTexts["solvedQuestion-0"]
         for _ in 0..<4 where !solved.isHittable { app.swipeUp() }
         XCTAssertTrue(solved.waitForExistence(timeout: 5))
@@ -116,14 +122,14 @@ final class ZetamacVoiceUITests: XCTestCase {
         for _ in 0..<3 where !replay.isHittable { app.swipeDown() }
         replay.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-        app.keyboards.keys["2"].tap()
+        enterAnswer(app)
         expectLabel(app.staticTexts["scoreValue"], "1")
         XCTAssertFalse(app.staticTexts["newRecordBadge"].exists)
-        app.keyboards.keys["2"].tap()
+        enterAnswer(app)
         expectLabel(app.staticTexts["scoreValue"], "2")
         XCTAssertTrue(app.staticTexts["newRecordBadge"].exists)
         expectLabel(app.staticTexts["recordCelebrationCount"], "Record celebrations: 1")
-        app.keyboards.keys["2"].tap()
+        enterAnswer(app)
         expectLabel(app.staticTexts["scoreValue"], "3")
         expectLabel(app.staticTexts["recordCelebrationCount"], "Record celebrations: 1")
         screenshot(app, "New-personal-best")

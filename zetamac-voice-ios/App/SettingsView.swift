@@ -51,7 +51,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settingsAutoSpeech")
                 NavigationLink { VoicePickerView() } label: {
                     HStack { Text("Voice"); Spacer(); Text(model.selectedVoiceName).foregroundStyle(.secondary) }
-                }.simultaneousGesture(TapGesture().onEnded { model.navigationFeedback() })
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Speaking speed")
                     Slider(value: $model.preferences.speechRate, in: 0.20...0.65, step: 0.01)
@@ -116,6 +116,7 @@ private struct VoicePickerView: View {
             }
         }
         .navigationTitle("Voice").navigationBarTitleDisplayMode(.inline)
+        .onAppear { model.navigationFeedback() }
     }
     private func voiceRow(name: String, selected: Bool) -> some View {
         HStack { Text(name).foregroundStyle(.primary); Spacer(); if selected { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) } }

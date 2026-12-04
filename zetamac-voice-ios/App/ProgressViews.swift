@@ -89,7 +89,7 @@ struct DashboardView: View {
                         }
                         Spacer(); Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
                     }.practiceCard()
-                }.simultaneousGesture(TapGesture().onEnded { model.navigationFeedback() })
+                }
                 Toggle(isOn: $model.preferences.automaticSpeech) {
                     Label("Read each question aloud", systemImage: "speaker.wave.2")
                         .font(.subheadline.weight(.medium))
@@ -106,7 +106,7 @@ struct DashboardView: View {
         .navigationTitle("Zetamac Voice").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { model.navigationFeedback(); showingSettings = true } label: { Image(systemName: "gearshape") }
+                Button { showingSettings = true } label: { Image(systemName: "gearshape") }
                     .accessibilityLabel("Settings")
                     .accessibilityIdentifier("openSettingsButton")
             }
@@ -209,7 +209,6 @@ struct HistoryView: View {
                         Spacer(minLength: 0)
                     }.padding(.vertical, 6)
                 }.accessibilityIdentifier("historyGame-\(game.id.uuidString)")
-                    .simultaneousGesture(TapGesture().onEnded { model.navigationFeedback() })
             }
             if !model.archive.games.isEmpty {
                 Text("Saved on this iPhone · \(model.archive.games.count) sessions")
@@ -256,5 +255,6 @@ struct GameDetailView: View {
             }
         }.navigationTitle("Session details").navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("gameDetails")
+            .onAppear { model.navigationFeedback() }
     }
 }
