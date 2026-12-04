@@ -70,7 +70,10 @@ final class ZetamacVoiceUITests: XCTestCase {
         app.buttons["Settings"].firstMatch.tap()
         let toggle = app.switches["settingsAutoSpeech"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 4))
-        toggle.tap()
+        // Target the switch itself rather than the center of its full Form row.
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let switchedOff = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [switchedOff], timeout: 5), .completed)
         let dark = app.segmentedControls["appearancePicker"].buttons["Dark"]
         if !dark.isHittable { app.swipeUp() }
         dark.tap()
