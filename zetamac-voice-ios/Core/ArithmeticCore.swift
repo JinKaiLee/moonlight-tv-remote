@@ -1,5 +1,36 @@
 import Foundation
 
+struct InstalledVoice: Identifiable, Equatable {
+    enum Quality: Int, CaseIterable {
+        case standard, enhanced, premium
+
+        var title: String {
+            switch self {
+            case .standard: return "Standard"
+            case .enhanced: return "Enhanced"
+            case .premium: return "Premium"
+            }
+        }
+    }
+
+    let id: String
+    let name: String
+    let language: String
+    let quality: Quality
+    let isNovelty: Bool
+
+    static func automaticChoice(in voices: [Self], preferredLanguage: String) -> Self? {
+        let preferred = preferredLanguage.lowercased()
+        return voices.filter { !$0.isNovelty && $0.quality != .standard }.min { first, second in
+            if first.quality != second.quality { return first.quality.rawValue > second.quality.rawValue }
+            let firstMatches = first.language.lowercased() == preferred
+            let secondMatches = second.language.lowercased() == preferred
+            if firstMatches != secondMatches { return firstMatches }
+            return (first.name, first.id) < (second.name, second.id)
+        }
+    }
+}
+
 public enum AnswerKeypadStyle: String, Codable, CaseIterable, Identifiable, Sendable {
     case raised, system
     public var id: String { rawValue }

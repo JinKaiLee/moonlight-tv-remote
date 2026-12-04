@@ -30,7 +30,7 @@ final class SpeechPlayer {
     }
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
 
-    func speak(_ text: String, preferences: PracticePreferences) {
+    func speak(_ text: String, voice: AVSpeechSynthesisVoice?, preferences: PracticePreferences) {
         onRequest?(text)
         guard !silentTestMode else { return }
         if synthesizer == nil {
@@ -45,9 +45,8 @@ final class SpeechPlayer {
                 try AppAudioSession.acquire("speech")
                 sessionActive = true
             }
-            let utterance = AVSpeechUtterance(string: text)
-            utterance.voice = AVSpeechSynthesisVoice(identifier: preferences.voiceIdentifier)
-                ?? AVSpeechSynthesisVoice(language: "en-US")
+            let utterance = AVSpeechUtterance(string: text + "?")
+            utterance.voice = voice
             utterance.rate = Float(min(0.65, max(0.20, preferences.speechRate)))
             utterance.volume = Float(min(1, max(0, preferences.speechVolume)))
             utterance.preUtteranceDelay = 0

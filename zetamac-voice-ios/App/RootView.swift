@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import UIKit
 
@@ -22,7 +23,12 @@ struct RootView: View {
                         (model.preferences.appearance == .dark ? .dark : .light))
             }
             .onChange(of: model.preferences.automaticSpeech) { _, _ in model.automaticSpeechChanged() }
-            .onChange(of: scenePhase) { _, next in if next != .active { model.pause() } }
+            .onChange(of: scenePhase) { _, next in
+                if next == .active { model.refreshVoices() }
+                else { model.pause() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)
+                .receive(on: RunLoop.main)) { _ in model.refreshVoices() }
             .overlay(alignment: .bottomLeading) {
                 if model.isUITesting {
                     VStack(spacing: 0) {
@@ -116,6 +122,7 @@ struct SetupView: View {
 }
 
 struct GameView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var model: PracticeModel
     @Binding var showingSettings: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -139,7 +146,7 @@ struct GameView: View {
                         .accessibilityIdentifier("countdown")
                 }
                 ProgressView(value: Double(model.remainingSeconds), total: Double(model.session?.preferences.durationSeconds ?? 120))
-                    .tint(AppTheme.accent)
+                    .tint(theme.accent)
                 Spacer(minLength: 0)
                 if model.newRecord {
                     Label("New personal best", systemImage: "trophy.fill")
@@ -162,7 +169,7 @@ struct GameView: View {
                     .padding(.vertical, 4)
                     .overlay(alignment: .bottom) { Rectangle().fill(Color.accentColor.opacity(0.45)).frame(width: 112, height: 2) }
                 }.padding(.vertical, 8).padding(.horizontal, 14)
-                    .background(AppTheme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .background(theme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 Spacer(minLength: 0)
                 if let error = model.speechError { Text(error).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center) }
                 HStack(spacing: 14) {
@@ -196,7 +203,7 @@ struct GameView: View {
             }
         }
         .navigationTitle("Practice").navigationBarTitleDisplayMode(.inline).navigationBarBackButtonHidden()
-        .background(AppTheme.canvas)
+        .background(theme.canvas)
         .toolbar {
             if model.phase == .running {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -211,6 +218,7 @@ struct GameView: View {
 // Keep one native input view alive across questions. Reconcile the answer inside
 // the editing event so accepting a correct answer clears the field immediately.
 struct NumericAnswerField: UIViewRepresentable {
+    @Environment(\.appTheme) private var theme
     let text: String
     let active: Bool
     var systemKeyboard = true
@@ -229,7 +237,7 @@ struct NumericAnswerField: UIViewRepresentable {
         field.spellCheckingType = .no
         field.autocapitalizationType = .none
         field.textAlignment = .center
-        field.tintColor = UIColor(red: 0.04, green: 0.58, blue: 0.48, alpha: 1)
+        field.tintColor = theme.accentUI
         field.font = .monospacedDigitSystemFont(ofSize: fontSize, weight: .regular)
         field.adjustsFontSizeToFitWidth = true
         field.minimumFontSize = 24
@@ -242,6 +250,7 @@ struct NumericAnswerField: UIViewRepresentable {
     }
     func updateUIView(_ field: UITextField, context: Context) {
         context.coordinator.onEdit = onEdit
+        field.tintColor = theme.accentUI
         context.coordinator.active = active
         if field.text != text { field.text = text }
         field.isEnabled = active
@@ -269,12 +278,13 @@ struct NumericAnswerField: UIViewRepresentable {
 }
 
 struct ResultsView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var model: PracticeModel
     var body: some View {
         ScrollView {
         VStack(spacing: 22) {
             Image(systemName: model.newRecord ? "trophy.fill" : "checkmark.seal.fill")
-                .font(.system(size: 45)).foregroundStyle(model.newRecord ? AppTheme.gold : AppTheme.accent).padding(.top, 28)
+                .font(.system(size: 45)).foregroundStyle(model.newRecord ? AppTheme.gold : theme.accent).padding(.top, 28)
             Text("Session complete").font(.title2.weight(.medium)).foregroundStyle(.secondary)
                 .accessibilityIdentifier("sessionComplete")
             Text(String(model.score)).font(.system(size: 96, weight: .semibold, design: .rounded).monospacedDigit())
@@ -294,13 +304,13 @@ struct ResultsView: View {
             }
             if let error = model.storageError { Text(error).font(.caption).foregroundStyle(.red) }
         }.frame(maxWidth: .infinity).padding(24)
-        }.background(AppTheme.canvas).navigationBarBackButtonHidden()
+        }.background(theme.canvas).navigationBarBackButtonHidden()
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 12) {
                 Button("Practice again", action: model.start).buttonStyle(.borderedProminent).controlSize(.large)
                     .accessibilityIdentifier("practiceAgainButton")
                 Button("Back to setup", action: model.returnToSetup)
-            }.frame(maxWidth: .infinity).padding(16).background(AppTheme.canvas)
+            }.frame(maxWidth: .infinity).padding(16).background(theme.canvas)
         }
     }
 }

@@ -1,5 +1,7 @@
 # Zetamac Voice
 
+Version 1.3 automatically prefers downloaded Premium and Enhanced English voices and lets you preview a sample from each voice before choosing it. Settings → Appearance → Themes adds four palettes with per-theme accent colors and background tint, a live preview, and a reset button. Voice and theme preferences are saved on the device.
+
 Version 1.2 adds a raised circular answer keypad inspired by the iPhone passcode screen. The familiar number order is preserved, with large separated keys nearer the middle of the screen. Settings → Keypad & comfort offers a saved height slider and the original iOS keypad. Custom keys accept answers immediately, include backspace and optional light haptics, and keep the native answer field for text accessibility and hardware input. Keypad settings use their own preference archive, leaving game settings and personal-best comparisons compatible.
 
 Version 1.1 adds automatic offline game history, session details with solved questions and timing, progress charts, matching-settings personal bests, a one-time high-score chime, soft navigation sounds, independent effects volume and haptic controls. Ended-early sessions are labeled. Existing speech and practice preferences remain compatible; history begins with sessions played in this update because version 1.0 did not store games. Install updates over the existing app to retain preferences and history.

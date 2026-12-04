@@ -13,6 +13,16 @@ private struct SeededRandom: RandomNumberGenerator {
 }
 
 final class ArithmeticCoreTests: XCTestCase {
+    func testAutomaticVoicePrefersQualityAndThenEnglishDialect() {
+        let standard = InstalledVoice(id: "standard", name: "A Voice", language: "en-US", quality: .standard, isNovelty: false)
+        let enhanced = InstalledVoice(id: "enhanced", name: "B Voice", language: "en-US", quality: .enhanced, isNovelty: false)
+        let novelty = InstalledVoice(id: "novelty", name: "Novelty", language: "en-US", quality: .premium, isNovelty: true)
+        let premiumUS = InstalledVoice(id: "us", name: "D Voice", language: "en-US", quality: .premium, isNovelty: false)
+        let premiumGB = InstalledVoice(id: "gb", name: "C Voice", language: "en-GB", quality: .premium, isNovelty: false)
+        XCTAssertNil(InstalledVoice.automaticChoice(in: [standard, novelty], preferredLanguage: "en-US"))
+        XCTAssertEqual(InstalledVoice.automaticChoice(in: [standard, novelty, enhanced], preferredLanguage: "en-US"), enhanced)
+        XCTAssertEqual(InstalledVoice.automaticChoice(in: [standard, novelty, enhanced, premiumGB, premiumUS], preferredLanguage: "en-US"), premiumUS)
+    }
     func testRaisedKeypadFitsTheIPhoneAndMovesWithoutShrinkingTouchTargets() throws {
         let low = KeypadPlacement(width: 393, height: 705, elevation: 0)
         let high = KeypadPlacement(width: 393, height: 705, elevation: 1)

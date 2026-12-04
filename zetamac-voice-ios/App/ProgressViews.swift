@@ -1,19 +1,6 @@
 import Charts
 import SwiftUI
 
-enum AppTheme {
-    static let accent = Color(red: 0.04, green: 0.58, blue: 0.48)
-    static let gold = Color(red: 0.80, green: 0.48, blue: 0.08)
-    static let canvas = Color(uiColor: .systemGroupedBackground)
-    static let card = Color(uiColor: .secondarySystemGroupedBackground)
-}
-
-extension View {
-    func practiceCard() -> some View {
-        padding(20).background(AppTheme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-    }
-}
-
 struct Metric: View {
     let value: String
     let title: String
@@ -41,6 +28,7 @@ struct HomeTabsView: View {
 }
 
 struct DashboardView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var model: PracticeModel
     @Binding var showingSettings: Bool
     var body: some View {
@@ -48,7 +36,7 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("A LITTLE PRACTICE, EVERY DAY", systemImage: "sparkle")
-                        .font(.caption2.weight(.bold)).tracking(1.2).foregroundStyle(AppTheme.accent)
+                        .font(.caption2.weight(.bold)).tracking(1.2).foregroundStyle(theme.accent)
                     Text("Make numbers\nsecond nature.")
                         .font(.system(size: 36, weight: .bold, design: .rounded)).tracking(-1)
                     Text("Find your rhythm. Watch your progress.")
@@ -57,9 +45,9 @@ struct DashboardView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack {
                         Label("YOUR NEXT SESSION", systemImage: "play.circle.fill")
-                            .font(.caption.weight(.bold)).foregroundStyle(AppTheme.accent)
+                            .font(.caption.weight(.bold)).foregroundStyle(theme.accent)
                         Spacer()
-                        Image(systemName: "waveform").foregroundStyle(AppTheme.accent.opacity(0.6))
+                        Image(systemName: "waveform").foregroundStyle(theme.accent.opacity(0.6))
                     }
                     Text(model.preferences.challengeTitle).font(.system(.title2, design: .rounded).weight(.semibold))
                     HStack {
@@ -82,7 +70,7 @@ struct DashboardView: View {
                     SetupView(showingSettings: $showingSettings)
                 } label: {
                     HStack(spacing: 14) {
-                        Image(systemName: "slider.horizontal.3").font(.title3).foregroundStyle(AppTheme.accent)
+                        Image(systemName: "slider.horizontal.3").font(.title3).foregroundStyle(theme.accent)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Make it your own").font(.headline).foregroundStyle(.primary)
                             Text("Duration, operations & number ranges").font(.caption).foregroundStyle(.secondary)
@@ -93,7 +81,7 @@ struct DashboardView: View {
                 Toggle(isOn: $model.preferences.automaticSpeech) {
                     Label("Read each question aloud", systemImage: "speaker.wave.2")
                         .font(.subheadline.weight(.medium))
-                }.tint(AppTheme.accent).practiceCard().accessibilityIdentifier("automaticSpeechToggle")
+                }.tint(theme.accent).practiceCard().accessibilityIdentifier("automaticSpeechToggle")
                 if let error = model.storageError { Text(error).font(.footnote).foregroundStyle(.red) }
                 if !model.preferences.validationMessages.isEmpty {
                     Text("Open practice settings to check your duration and ranges.").font(.footnote).foregroundStyle(.red)
@@ -102,7 +90,7 @@ struct DashboardView: View {
                     .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity).multilineTextAlignment(.center)
             }.padding(22)
         }
-        .background(AppTheme.canvas)
+        .background(theme.canvas)
         .navigationTitle("Zetamac Voice").navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -121,6 +109,7 @@ private struct ScorePoint: Identifiable {
 }
 
 struct StatisticsView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var model: PracticeModel
     private var matching: [GameRecord] {
         model.archive.games.filter { $0.preferences.challengeKey == model.preferences.challengeKey }
@@ -143,7 +132,7 @@ struct StatisticsView: View {
                     Metric(value: String(Int(model.archive.totalSeconds / 60)) + "m", title: "Practice time")
                 }.practiceCard()
                 VStack(alignment: .leading, spacing: 18) {
-                    Label("Current setup", systemImage: "trophy.fill").font(.headline).foregroundStyle(AppTheme.accent)
+                    Label("Current setup", systemImage: "trophy.fill").font(.headline).foregroundStyle(theme.accent)
                     Text(model.preferences.challengeTitle).font(.subheadline).foregroundStyle(.secondary)
                     if matching.isEmpty {
                         Text("Your first score is a starting point.").font(.system(.title3, design: .rounded).weight(.semibold))
@@ -155,11 +144,11 @@ struct StatisticsView: View {
                         }
                         Chart(points) { point in
                             AreaMark(x: .value("Session", point.index), y: .value("Correct answers", point.score))
-                                .foregroundStyle(LinearGradient(colors: [AppTheme.accent.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom))
+                                .foregroundStyle(LinearGradient(colors: [theme.accent.opacity(0.22), .clear], startPoint: .top, endPoint: .bottom))
                             LineMark(x: .value("Session", point.index), y: .value("Correct answers", point.score))
-                                .foregroundStyle(AppTheme.accent).lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+                                .foregroundStyle(theme.accent).lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
                             PointMark(x: .value("Session", point.index), y: .value("Correct answers", point.score))
-                                .foregroundStyle(AppTheme.accent)
+                                .foregroundStyle(theme.accent)
                                 .accessibilityLabel("Session \(point.index), \(point.score) correct answers")
                         }.frame(height: 180).chartXAxis(.hidden)
                             .chartYScale(domain: 0...max(1, points.map(\.score).max() ?? 1))
@@ -175,17 +164,18 @@ struct StatisticsView: View {
                             total + game.questions.filter { $0.question.operation == operation }.count
                         }
                         HStack {
-                            Text(operation.symbol).font(.title3.monospaced().weight(.semibold)).foregroundStyle(AppTheme.accent).frame(width: 28)
+                            Text(operation.symbol).font(.title3.monospaced().weight(.semibold)).foregroundStyle(theme.accent).frame(width: 28)
                             Text(operation.title); Spacer(); Text(String(count)).monospacedDigit().foregroundStyle(.secondary)
                         }
                     }
                 }.practiceCard()
             }.padding(22)
-        }.background(AppTheme.canvas).navigationTitle("Progress").navigationBarTitleDisplayMode(.inline)
+        }.background(theme.canvas).navigationTitle("Progress").navigationBarTitleDisplayMode(.inline)
     }
 }
 
 struct HistoryView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var model: PracticeModel
     var body: some View {
         List {
@@ -199,7 +189,7 @@ struct HistoryView: View {
                 NavigationLink { GameDetailView(game: game) } label: {
                     HStack(spacing: 16) {
                         Text(String(game.score)).font(.system(.title, design: .rounded).weight(.bold)).monospacedDigit()
-                            .foregroundStyle(AppTheme.accent).frame(minWidth: 44)
+                            .foregroundStyle(theme.accent).frame(minWidth: 44)
                         VStack(alignment: .leading, spacing: 5) {
                             Text(game.preferences.challengeTitle).font(.subheadline.weight(.semibold))
                             Text(game.date, format: .dateTime.month(.abbreviated).day().hour().minute())
@@ -214,12 +204,14 @@ struct HistoryView: View {
                 Text("Saved on this iPhone · \(model.archive.games.count) sessions")
                     .font(.caption).foregroundStyle(.secondary).listRowBackground(Color.clear)
             }
-        }.navigationTitle("History").navigationBarTitleDisplayMode(.inline)
+        }.scrollContentBackground(.hidden).background(theme.canvas)
+            .navigationTitle("History").navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("gameHistory")
     }
 }
 
 struct GameDetailView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var model: PracticeModel
     let game: GameRecord
     var body: some View {
@@ -253,7 +245,8 @@ struct GameDetailView: View {
                 }
                 if game.questions.isEmpty { Text("No questions solved in this session.").foregroundStyle(.secondary) }
             }
-        }.navigationTitle("Session details").navigationBarTitleDisplayMode(.inline)
+        }.scrollContentBackground(.hidden).background(theme.canvas)
+            .navigationTitle("Session details").navigationBarTitleDisplayMode(.inline)
             .accessibilityIdentifier("gameDetails")
             .onAppear { model.navigationFeedback() }
     }

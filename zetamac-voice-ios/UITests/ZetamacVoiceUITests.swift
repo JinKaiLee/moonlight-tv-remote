@@ -26,6 +26,38 @@ final class ZetamacVoiceUITests: XCTestCase {
         field.tap()
         field.typeText("2")
     }
+    func testThemeCustomizationIsSavedAndCanBeReset() {
+        let app = launch(singleQuestion: false)
+        func openThemes() {
+            app.buttons["openSettingsButton"].tap()
+            let link = app.buttons["themeSettingsLink"]
+            for _ in 0..<5 where !link.isHittable { app.swipeUp() }
+            link.tap()
+            XCTAssertTrue(app.navigationBars["Themes"].waitForExistence(timeout: 5))
+        }
+        openThemes()
+        let ocean = app.buttons["themePreset-ocean"]
+        ocean.tap()
+        XCTAssertEqual(ocean.value as? String, "Selected")
+        let strength = app.sliders["themeBackgroundStrength"]
+        if !strength.isHittable { app.swipeUp() }
+        let defaultStrength = strength.value as? String
+        strength.adjust(toNormalizedSliderPosition: 0.85)
+        let customStrength = strength.value as? String
+        XCTAssertNotEqual(customStrength, defaultStrength)
+        screenshot(app, "Themes-ocean")
+        app.terminate()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+        openThemes()
+        XCTAssertEqual(ocean.value as? String, "Selected")
+        if !strength.isHittable { app.swipeUp() }
+        XCTAssertEqual(strength.value as? String, customStrength)
+        let reset = app.buttons["Reset this theme"]
+        if !reset.isHittable { app.swipeUp() }
+        reset.tap()
+        XCTAssertEqual(strength.value as? String, defaultStrength)
+    }
     func testAutomaticSpeechAdvanceRepeatAndPersistentKeyboard() throws {
         let app = launch(duration: 600)
         screenshot(app, "Setup")

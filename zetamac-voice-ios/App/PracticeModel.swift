@@ -3,17 +3,15 @@ import Combine
 import Foundation
 import SwiftUI
 
-struct InstalledVoice: Identifiable {
-    let id: String
-    let name: String
-    let language: String
-}
-
 @MainActor
 final class PracticeModel: ObservableObject {
     @AppStorage("zetamac.preferences.v1") private var archivedPreferences = Data()
     @AppStorage("zetamac.feedback.v1") private var archivedFeedback = Data()
     @AppStorage("zetamac.input.v1") private var archivedInput = Data()
+    @AppStorage("zetamac.theme.v1") private var archivedTheme = Data()
+    @Published var themePreferences = ThemePreferences() {
+        didSet { if let data = try? JSONEncoder().encode(themePreferences) { archivedTheme = data } }
+    }
     @Published var inputPreferences = AnswerInputPreferences() {
         didSet { if let data = try? JSONEncoder().encode(inputPreferences) { archivedInput = data } }
     }
@@ -36,7 +34,7 @@ final class PracticeModel: ObservableObject {
     @Published private(set) var speechRequestCount = 0
     @Published var speechError: String?
     @Published var configurationError: String?
-    let voices: [InstalledVoice]
+    @Published private(set) var voices: [InstalledVoice] = []
     let isUITesting: Bool
     private let speech: SpeechPlayer
     private let feedback: FeedbackPlayer
@@ -55,19 +53,22 @@ final class PracticeModel: ObservableObject {
         let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ZetamacVoice", isDirectory: true)
         historyStore = GameHistoryStore(url: directory.appendingPathComponent(testing ? "TestHistory.json" : "History.json"))
-        voices = AVSpeechSynthesisVoice.speechVoices()
-            .filter { $0.language.hasPrefix("en") }
-            .sorted { ($0.language, $0.name, $0.identifier) < ($1.language, $1.name, $1.identifier) }
-            .map { InstalledVoice(id: $0.identifier, name: $0.name, language: $0.language) }
+        refreshVoices()
         if testing && arguments.contains("-reset-history") { try? FileManager.default.removeItem(at: historyStore.url) }
         do { archive = try historyStore.load() }
         catch { historyCanBeSaved = false; storageError = "Saved history couldn't be read. Your existing file has been kept safe." }
-        if arguments.contains("-reset-preferences") { archivedPreferences = Data(); archivedFeedback = Data(); archivedInput = Data() }
+        if arguments.contains("-reset-preferences") {
+            archivedPreferences = Data()
+            archivedFeedback = Data()
+            archivedInput = Data()
+            archivedTheme = Data()
+        }
         if let saved = try? JSONDecoder().decode(PracticePreferences.self, from: archivedPreferences) {
             preferences = saved
         }
         if let saved = try? JSONDecoder().decode(FeedbackPreferences.self, from: archivedFeedback) { feedbackPreferences = saved }
         if let saved = try? JSONDecoder().decode(AnswerInputPreferences.self, from: archivedInput) { inputPreferences = saved }
+        if let saved = try? JSONDecoder().decode(ThemePreferences.self, from: archivedTheme) { themePreferences = saved }
         if testing && arguments.contains("-system-keypad") { inputPreferences.style = .system }
         if isUITesting && arguments.contains("-single-question") {
             var test = PracticePreferences()
@@ -85,7 +86,32 @@ final class PracticeModel: ObservableObject {
     }
     deinit { timer?.invalidate() }
 
-    var selectedVoiceName: String { voices.first(where: { $0.id == preferences.voiceIdentifier })?.name ?? "System default" }
+    var automaticVoice: InstalledVoice? {
+        InstalledVoice.automaticChoice(in: voices, preferredLanguage: speechLanguage)
+    }
+    var selectedVoice: InstalledVoice? {
+        voices.first { $0.id == preferences.voiceIdentifier }
+    }
+    var selectedVoiceName: String { selectedVoice?.name ?? "Automatic" }
+    private var speechLanguage: String {
+        Locale.preferredLanguages.first { $0 == "en" || $0.hasPrefix("en-") } ?? "en-US"
+    }
+    func refreshVoices() {
+        let updated = AVSpeechSynthesisVoice.speechVoices()
+            .filter { $0.language == "en" || $0.language.hasPrefix("en-") }
+            .sorted { ($0.name, $0.language, $0.identifier) < ($1.name, $1.language, $1.identifier) }
+            .map { voice in
+                let quality: InstalledVoice.Quality
+                switch voice.quality {
+                case .premium: quality = .premium
+                case .enhanced: quality = .enhanced
+                default: quality = .standard
+                }
+                return InstalledVoice(id: voice.identifier, name: voice.name, language: voice.language,
+                                      quality: quality, isNovelty: voice.voiceTraits.contains(.isNoveltyVoice))
+            }
+        if updated != voices { voices = updated }
+    }
     var phase: SessionPhase { session?.phase ?? .ready }
     var score: Int { session?.score ?? 0 }
     var countdown: String { String(format: "%d:%02d", remainingSeconds / 60, remainingSeconds % 60) }
@@ -187,18 +213,28 @@ final class PracticeModel: ObservableObject {
     func repeatQuestion() {
         guard phase == .running, let question = session?.question else { return }
         speechError = nil
-        speech.speak(question.spokenText, preferences: preferences)
+        speak(question.spokenText)
     }
     func automaticSpeechChanged() {
         if preferences.automaticSpeech { speakNewQuestion() } else { speech.stop() }
     }
-    func testVoice() {
+    func testVoice(identifier: String? = nil) {
         speechError = nil
-        speech.speak("Eight plus six", preferences: preferences)
+        speak("Eight plus six", voiceIdentifier: identifier)
+    }
+    func stopVoicePreview() {
+        if phase != .running { speech.stop() }
     }
     private func speakNewQuestion() {
         guard preferences.automaticSpeech, phase == .running, let question = session?.question else { return }
-        speech.speak(question.spokenText, preferences: preferences)
+        speak(question.spokenText)
+    }
+    private func speak(_ text: String, voiceIdentifier: String? = nil) {
+        let requested = voiceIdentifier ?? preferences.voiceIdentifier
+        let voice = requested.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: requested)
+        let choice = voice ?? automaticVoice.flatMap { AVSpeechSynthesisVoice(identifier: $0.id) }
+            ?? AVSpeechSynthesisVoice(language: speechLanguage)
+        speech.speak(text, voice: choice, preferences: preferences)
     }
     private func startTimer() {
         timer?.invalidate()

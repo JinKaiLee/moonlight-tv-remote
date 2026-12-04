@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ComfortablePracticeView: View {
+    @Environment(\.appTheme) private var theme
     @EnvironmentObject private var model: PracticeModel
     var body: some View {
         GeometryReader { geometry in
@@ -20,7 +21,7 @@ struct ComfortablePracticeView: View {
                         .accessibilityIdentifier("countdown")
                 }.frame(height: 32).padding(.top, 6).padding(.bottom, 4)
                 ProgressView(value: Double(model.remainingSeconds), total: Double(model.session?.preferences.durationSeconds ?? 120))
-                    .tint(AppTheme.accent).frame(height: 2).padding(.top, 2).padding(.bottom, 6)
+                    .tint(theme.accent).frame(height: 2).padding(.top, 2).padding(.bottom, 6)
                 VStack(spacing: 2) {
                     Group {
                         if model.newRecord {
@@ -40,7 +41,7 @@ struct ComfortablePracticeView: View {
                         model.updateAnswer(input)
                         return model.answer
                     }.frame(height: 40)
-                        .overlay(alignment: .bottom) { Capsule().fill(AppTheme.accent.opacity(0.5)).frame(width: 100, height: 2) }
+                        .overlay(alignment: .bottom) { Capsule().fill(theme.accent.opacity(0.5)).frame(width: 100, height: 2) }
                 }.padding(.vertical, 2)
                 Spacer(minLength: 14)
                 CircularAnswerKeypad(diameter: placement.diameter, columnGap: placement.columnGap, rowGap: placement.rowGap)
@@ -108,11 +109,12 @@ private struct CircularAnswerKeypad: View {
 }
 
 private struct CircleKeyStyle: ButtonStyle {
+    @Environment(\.appTheme) private var theme
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(.primary)
-            .background(.thinMaterial, in: Circle())
+            .background(theme.card, in: Circle())
             .overlay { Circle().strokeBorder(Color.primary.opacity(configuration.isPressed ? 0.35 : 0.10), lineWidth: 1) }
-            .overlay { Circle().fill(AppTheme.accent.opacity(configuration.isPressed ? 0.18 : 0)) }
+            .overlay { Circle().fill(theme.accent.opacity(configuration.isPressed ? 0.18 : 0)) }
     }
 }
