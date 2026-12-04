@@ -26,6 +26,44 @@ final class ZetamacVoiceUITests: XCTestCase {
         field.tap()
         field.typeText("2")
     }
+    func testBundledVoicePlaysAndSelectionIsSaved() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-test-natural-voice", "-reset-preferences"]
+        app.launch()
+        func openVoicePicker() {
+            app.buttons["openSettingsButton"].tap()
+            let link = app.buttons["voiceSettingsLink"]
+            for _ in 0..<4 where !link.isHittable { app.swipeUp() }
+            link.tap()
+            XCTAssertTrue(app.navigationBars["Voice"].waitForExistence(timeout: 5))
+        }
+        openVoicePicker()
+        XCTAssertEqual(app.buttons["naturalVoice-0"].value as? String, "Selected")
+        app.buttons["Preview Natural 2"].tap()
+        expectLabel(app.staticTexts["naturalPlaybackCount"], "Natural voice playbacks: 1", timeout: 30)
+        app.buttons["naturalVoice-3"].tap()
+        XCTAssertEqual(app.buttons["naturalVoice-3"].value as? String, "Selected")
+        screenshot(app, "Natural-voice-picker")
+        app.terminate()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+        openVoicePicker()
+        XCTAssertEqual(app.buttons["naturalVoice-3"].value as? String, "Selected")
+    }
+
+    func testHomeScreenIconPickerShowsFiveChoices() {
+        let app = launch(singleQuestion: false)
+        app.buttons["openSettingsButton"].tap()
+        let link = app.buttons["appIconSettingsLink"]
+        for _ in 0..<6 where !link.isHittable { app.swipeUp() }
+        link.tap()
+        XCTAssertTrue(app.navigationBars["App Icon"].waitForExistence(timeout: 5))
+        for name in ["jade", "ocean", "violet", "sunset", "midnight"] {
+            XCTAssertTrue(app.buttons["appIcon-\(name)"].exists)
+        }
+        screenshot(app, "App-icon-picker")
+    }
+
     func testThemeCustomizationIsSavedAndCanBeReset() {
         let app = launch(singleQuestion: false)
         func openThemes() {

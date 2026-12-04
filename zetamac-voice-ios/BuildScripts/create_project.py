@@ -13,7 +13,7 @@ objects = []
 def obj(key, fields): objects.append(f'\t\t{ref(key)} = {{ {fields} }};')
 def seq(values): return '(' + ', '.join(values) + (',' if values else '') + ')'
 
-app_sources = ['ZetamacVoiceApp.swift', 'PracticeModel.swift', 'SpeechPlayer.swift', 'RootView.swift', 'SettingsView.swift', 'FeedbackPlayer.swift', 'ProgressViews.swift', 'ComfortKeypad.swift', 'Themes.swift']
+app_sources = ['ZetamacVoiceApp.swift', 'PracticeModel.swift', 'SpeechPlayer.swift', 'NaturalSpeech.swift', 'RootView.swift', 'SettingsView.swift', 'FeedbackPlayer.swift', 'ProgressViews.swift', 'ComfortKeypad.swift', 'Themes.swift']
 for filename in app_sources:
     obj('file:'+filename, f'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {quote(filename)}; sourceTree = "<group>";')
     obj('build:'+filename, f'isa = PBXBuildFile; fileRef = {ref("file:"+filename)};')
@@ -21,32 +21,36 @@ obj('file:Core', 'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; 
 obj('build:Core', f'isa = PBXBuildFile; fileRef = {ref("file:Core")};')
 obj('file:UI', 'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZetamacVoiceUITests.swift; sourceTree = "<group>";')
 obj('build:UI', f'isa = PBXBuildFile; fileRef = {ref("file:UI")};')
-for filename, kind in [('Assets.xcassets','folder.assetcatalog'), ('PrivacyInfo.xcprivacy','text.xml'), ('Info.plist','text.plist.xml')]:
+for filename, kind in [('Assets.xcassets','folder.assetcatalog'), ('PrivacyInfo.xcprivacy','text.xml'), ('Info.plist','text.plist.xml'), ('VoiceModel','folder')]:
     obj('file:'+filename, f'isa = PBXFileReference; lastKnownFileType = {kind}; path = {quote(filename)}; sourceTree = "<group>";')
     if filename != 'Info.plist': obj('build:'+filename, f'isa = PBXBuildFile; fileRef = {ref("file:"+filename)};')
 obj('product:app', 'isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ZetamacVoice.app; sourceTree = BUILT_PRODUCTS_DIR;')
 obj('product:ui', 'isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ZetamacVoiceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR;')
-obj('group:app', f'isa = PBXGroup; children = {seq([ref("file:"+x) for x in app_sources+["Assets.xcassets","Info.plist","PrivacyInfo.xcprivacy"]])}; path = App; sourceTree = "<group>";')
+obj('group:app', f'isa = PBXGroup; children = {seq([ref("file:"+x) for x in app_sources+["Assets.xcassets","Info.plist","PrivacyInfo.xcprivacy","VoiceModel"]])}; path = App; sourceTree = "<group>";')
 obj('group:core', f'isa = PBXGroup; children = ({ref("file:Core")},); path = Core; sourceTree = "<group>";')
 obj('group:ui', f'isa = PBXGroup; children = ({ref("file:UI")},); path = UITests; sourceTree = "<group>";')
 obj('group:products', f'isa = PBXGroup; children = ({ref("product:app")}, {ref("product:ui")},); name = Products; sourceTree = "<group>";')
 obj('group:root', f'isa = PBXGroup; children = ({ref("group:app")}, {ref("group:core")}, {ref("group:ui")}, {ref("group:products")},); sourceTree = "<group>";')
 obj('sources:app', f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = {seq([ref("build:"+x) for x in app_sources]+[ref("build:Core")])}; runOnlyForDeploymentPostprocessing = 0;')
-obj('resources:app', f'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({ref("build:Assets.xcassets")}, {ref("build:PrivacyInfo.xcprivacy")},); runOnlyForDeploymentPostprocessing = 0;')
-obj('frameworks:app', 'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;')
+obj('resources:app', f'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({ref("build:Assets.xcassets")}, {ref("build:PrivacyInfo.xcprivacy")}, {ref("build:VoiceModel")},); runOnlyForDeploymentPostprocessing = 0;')
+obj('package:sherpa', 'isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/k2-fsa/sherpa-onnx"; requirement = { kind = exactVersion; version = 2.0.3; };')
+obj('product:sherpa', f'isa = XCSwiftPackageProductDependency; package = {ref("package:sherpa")}; productName = "sherpa-onnx";')
+obj('build:sherpa', f'isa = PBXBuildFile; productRef = {ref("product:sherpa")};')
+obj('frameworks:app', f'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = ({ref("build:sherpa")},); runOnlyForDeploymentPostprocessing = 0;')
 obj('sources:ui', f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = ({ref("build:UI")},); runOnlyForDeploymentPostprocessing = 0;')
 obj('resources:ui', 'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;')
 obj('frameworks:ui', 'isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;')
 obj('proxy:app', f'isa = PBXContainerItemProxy; containerPortal = {ref("project")}; proxyType = 1; remoteGlobalIDString = {ref("target:app")}; remoteInfo = ZetamacVoice;')
 obj('dependency:app', f'isa = PBXTargetDependency; target = {ref("target:app")}; targetProxy = {ref("proxy:app")};')
-obj('target:app', f'isa = PBXNativeTarget; buildConfigurationList = {ref("configs:app")}; buildPhases = ({ref("sources:app")}, {ref("frameworks:app")}, {ref("resources:app")},); buildRules = (); dependencies = (); name = ZetamacVoice; productName = ZetamacVoice; productReference = {ref("product:app")}; productType = "com.apple.product-type.application";')
+obj('target:app', f'isa = PBXNativeTarget; buildConfigurationList = {ref("configs:app")}; buildPhases = ({ref("sources:app")}, {ref("frameworks:app")}, {ref("resources:app")},); buildRules = (); dependencies = (); name = ZetamacVoice; packageProductDependencies = ({ref("product:sherpa")},); productName = ZetamacVoice; productReference = {ref("product:app")}; productType = "com.apple.product-type.application";')
 obj('target:ui', f'isa = PBXNativeTarget; buildConfigurationList = {ref("configs:ui")}; buildPhases = ({ref("sources:ui")}, {ref("frameworks:ui")}, {ref("resources:ui")},); buildRules = (); dependencies = ({ref("dependency:app")},); name = ZetamacVoiceUITests; productName = ZetamacVoiceUITests; productReference = {ref("product:ui")}; productType = "com.apple.product-type.bundle.ui-testing";')
 
 common = {'CLANG_ENABLE_MODULES':'YES', 'IPHONEOS_DEPLOYMENT_TARGET':'17.0', 'SDKROOT':'iphoneos',
           'SWIFT_VERSION':'5.0', 'ENABLE_USER_SCRIPT_SANDBOXING':'YES', 'SWIFT_STRICT_CONCURRENCY':'targeted'}
 app = {'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon', 'CODE_SIGN_STYLE':'Automatic',
-       'CURRENT_PROJECT_VERSION':'4', 'GENERATE_INFOPLIST_FILE':'NO', 'INFOPLIST_FILE':'App/Info.plist',
-       'LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks', 'MARKETING_VERSION':'1.3',
+       'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES':'AppIconOcean AppIconViolet AppIconSunset AppIconMidnight',
+       'CURRENT_PROJECT_VERSION':'5', 'GENERATE_INFOPLIST_FILE':'NO', 'INFOPLIST_FILE':'App/Info.plist',
+       'LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks', 'MARKETING_VERSION':'1.4',
        'PRODUCT_BUNDLE_IDENTIFIER':'app.zetamacvoice.practice', 'PRODUCT_NAME':'$(TARGET_NAME)',
        'SUPPORTED_PLATFORMS':'iphoneos iphonesimulator', 'SUPPORTS_MACCATALYST':'NO',
        'SWIFT_EMIT_LOC_STRINGS':'NO', 'TARGETED_DEVICE_FAMILY':'1'}
@@ -61,7 +65,7 @@ for scope, settings in [('project', common), ('app', app), ('ui', ui)]:
         else: values['DEBUG_INFORMATION_FORMAT'] = 'dwarf-with-dsym'
         obj(scope+':'+config, f'isa = XCBuildConfiguration; buildSettings = {{ '+ ' '.join(f'{k} = {quote(v)};' for k,v in values.items()) + f' }}; name = {config};')
     obj('configs:'+scope, f'isa = XCConfigurationList; buildConfigurations = ({ref(scope+":Debug")}, {ref(scope+":Release")},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;')
-obj('project', f'isa = PBXProject; attributes = {{ BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 1600; TargetAttributes = {{ {ref("target:app")} = {{ CreatedOnToolsVersion = 16.0; }}; {ref("target:ui")} = {{ CreatedOnToolsVersion = 16.0; TestTargetID = {ref("target:app")}; }}; }}; }}; buildConfigurationList = {ref("configs:project")}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = {ref("group:root")}; productRefGroup = {ref("group:products")}; projectDirPath = ""; projectRoot = ""; targets = ({ref("target:app")}, {ref("target:ui")},);')
+obj('project', f'isa = PBXProject; attributes = {{ BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 1600; TargetAttributes = {{ {ref("target:app")} = {{ CreatedOnToolsVersion = 16.0; }}; {ref("target:ui")} = {{ CreatedOnToolsVersion = 16.0; TestTargetID = {ref("target:app")}; }}; }}; }}; buildConfigurationList = {ref("configs:project")}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = {ref("group:root")}; packageReferences = ({ref("package:sherpa")},); productRefGroup = {ref("group:products")}; projectDirPath = ""; projectRoot = ""; targets = ({ref("target:app")}, {ref("target:ui")},);')
 text = '// !$*UTF8*$!\n{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {\n' + '\n'.join(objects) + '\n}; rootObject = '+ref('project')+'; }\n'
 with (project/'project.pbxproj').open('w', encoding='utf-8', newline='\n') as f: f.write(text)
 

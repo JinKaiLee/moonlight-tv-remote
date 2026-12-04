@@ -30,6 +30,7 @@ export DEVELOPER_DIR="$developer_dir"
     swift --version
 } 2>&1 | tee "$output_dir/preflight.txt"
 xcrun --sdk iphoneos --show-sdk-path >/dev/null
+bash BuildScripts/fetch-voice-model.sh
 xcodebuild -list -project ZetamacVoice.xcodeproj > "$output_dir/project-targets.txt"
 
 swift test 2>&1 | tee "$output_dir/CoreTests.log"
@@ -90,6 +91,16 @@ architectures="$(lipo -archs "$product/ZetamacVoice")"
 if [ "$architectures" != 'arm64' ]; then printf 'Unexpected device architecture: %s\n' "$architectures" >&2; exit 1; fi
 platform="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$product/Info.plist")"
 if [ "$platform" != 'iPhoneOS' ]; then printf 'Not a physical iPhone build.\n' >&2; exit 1; fi
+python3 - "$product" <<'PY'
+from pathlib import Path
+import plistlib, sys
+app = Path(sys.argv[1])
+info = plistlib.loads((app / 'Info.plist').read_bytes())
+icons = info['CFBundleIcons']['CFBundleAlternateIcons']
+assert set(icons) == {'AppIconOcean', 'AppIconViolet', 'AppIconSunset', 'AppIconMidnight'}
+for name in ('model.int8.onnx', 'voices.bin', 'tokens.txt', 'ArithmeticPronunciations.txt'):
+    assert (app / 'VoiceModel' / name).stat().st_size > 0, name
+PY
 
 stage="$(mktemp -d "$output_dir/package.XXXXXX")"
 mkdir "$stage/Payload"
@@ -99,18 +110,18 @@ python3 - "$project_dir" "$output_dir" <<'PY'
 from pathlib import Path
 import hashlib,json,os,subprocess,sys,zipfile
 project,out=map(Path,sys.argv[1:])
-excluded={'.build','.derived','.swiftpm','dist','.git','xcuserdata','__pycache__'}
+excluded={'.build','.derived','.swiftpm','dist','.git','xcuserdata','__pycache__','VoiceModel','Package.resolved'}
 with zipfile.ZipFile(out/'ZetamacVoice-Source.zip','w',zipfile.ZIP_DEFLATED) as archive:
     for path in sorted(project.rglob('*')):
         relative=path.relative_to(project)
         if path.is_file() and not any(x in excluded for x in relative.parts): archive.write(path,relative.as_posix())
-meta={'name':'Zetamac Voice','version':'1.3','build':'4','bundle_identifier':'app.zetamacvoice.practice',
+meta={'name':'Zetamac Voice','version':'1.4','build':'5','bundle_identifier':'app.zetamacvoice.practice',
       'platform':'iPhoneOS','architecture':'arm64','minimum_ios':'17.0','signed':False,
       'xcode':subprocess.check_output(['xcodebuild','-version'],text=True).strip(),
       'ios_sdk':subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-version'],text=True).strip(),
       'simulator':json.loads((out/'simulator.json').read_text()),
       'core_tests_passed':True,'iphone_ui_tests_passed':True,'physical_audio_verified':False,
-      'commit':os.environ.get('GITHUB_SHA','local'),'runtime_dependencies':[]}
+      'commit':os.environ.get('GITHUB_SHA','local'),'runtime_dependencies':['Sherpa-ONNX','KittenTTS 0.8']}
 (out/'BuildInfo.json').write_text(json.dumps(meta,indent=2)+'\n')
 names=['ZetamacVoice-unsigned.ipa','ZetamacVoice-Source.zip','BuildInfo.json','preflight.txt']
 (out/'SHA256SUMS').write_text(''.join(hashlib.sha256((out/n).read_bytes()).hexdigest()+'  '+n+'\n' for n in names))

@@ -9,6 +9,7 @@ final class PracticeModel: ObservableObject {
     @AppStorage("zetamac.feedback.v1") private var archivedFeedback = Data()
     @AppStorage("zetamac.input.v1") private var archivedInput = Data()
     @AppStorage("zetamac.theme.v1") private var archivedTheme = Data()
+    @AppStorage("zetamac.natural-voice.v1") private var archivedNaturalVoice = NaturalVoice.voiceOne.rawValue
     @Published var themePreferences = ThemePreferences() {
         didSet { if let data = try? JSONEncoder().encode(themePreferences) { archivedTheme = data } }
     }
@@ -32,9 +33,11 @@ final class PracticeModel: ObservableObject {
     @Published private(set) var answer = ""
     @Published private(set) var remainingSeconds = 120
     @Published private(set) var speechRequestCount = 0
+    @Published private(set) var naturalPlaybackCount = 0
     @Published var speechError: String?
     @Published var configurationError: String?
     @Published private(set) var voices: [InstalledVoice] = []
+    @Published private(set) var naturalVoice: NaturalVoice? = .voiceOne
     let isUITesting: Bool
     private let speech: SpeechPlayer
     private let feedback: FeedbackPlayer
@@ -48,7 +51,7 @@ final class PracticeModel: ObservableObject {
         let arguments = ProcessInfo.processInfo.arguments
         let testing = arguments.contains("-ui-testing")
         isUITesting = testing
-        speech = SpeechPlayer(silentTestMode: testing)
+        speech = SpeechPlayer(silentTestMode: testing && !arguments.contains("-test-natural-voice"))
         feedback = FeedbackPlayer(silent: testing)
         let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ZetamacVoice", isDirectory: true)
@@ -62,6 +65,7 @@ final class PracticeModel: ObservableObject {
             archivedFeedback = Data()
             archivedInput = Data()
             archivedTheme = Data()
+            archivedNaturalVoice = NaturalVoice.voiceOne.rawValue
         }
         if let saved = try? JSONDecoder().decode(PracticePreferences.self, from: archivedPreferences) {
             preferences = saved
@@ -69,6 +73,7 @@ final class PracticeModel: ObservableObject {
         if let saved = try? JSONDecoder().decode(FeedbackPreferences.self, from: archivedFeedback) { feedbackPreferences = saved }
         if let saved = try? JSONDecoder().decode(AnswerInputPreferences.self, from: archivedInput) { inputPreferences = saved }
         if let saved = try? JSONDecoder().decode(ThemePreferences.self, from: archivedTheme) { themePreferences = saved }
+        naturalVoice = NaturalVoice(rawValue: archivedNaturalVoice)
         if testing && arguments.contains("-system-keypad") { inputPreferences.style = .system }
         if isUITesting && arguments.contains("-single-question") {
             var test = PracticePreferences()
@@ -81,8 +86,10 @@ final class PracticeModel: ObservableObject {
             preferences.rules = [.init(operation: .addition, firstMinimum: 6, firstMaximum: 6, secondMinimum: 6, secondMaximum: 6)]
         }
         speech.onRequest = { [weak self] _ in self?.speechRequestCount += 1 }
+        speech.onNaturalPlayback = { [weak self] in self?.naturalPlaybackCount += 1 }
         speech.onError = { [weak self] message in self?.speechError = message }
         speech.onInterruption = { [weak self] in self?.pause() }
+        if naturalVoice != nil { speech.prepareNaturalVoice() }
     }
     deinit { timer?.invalidate() }
 
@@ -92,7 +99,21 @@ final class PracticeModel: ObservableObject {
     var selectedVoice: InstalledVoice? {
         voices.first { $0.id == preferences.voiceIdentifier }
     }
-    var selectedVoiceName: String { selectedVoice?.name ?? "Automatic" }
+    var selectedVoiceName: String { naturalVoice?.title ?? selectedVoice?.name ?? "Apple Automatic" }
+
+    func selectNaturalVoice(_ voice: NaturalVoice) {
+        stopVoicePreview()
+        naturalVoice = voice
+        archivedNaturalVoice = voice.rawValue
+        speech.prepareNaturalVoice()
+    }
+
+    func selectAppleVoice(_ identifier: String) {
+        stopVoicePreview()
+        naturalVoice = nil
+        archivedNaturalVoice = -1
+        preferences.voiceIdentifier = identifier
+    }
     private var speechLanguage: String {
         Locale.preferredLanguages.first { $0 == "en" || $0.hasPrefix("en-") } ?? "en-US"
     }
@@ -211,27 +232,42 @@ final class PracticeModel: ObservableObject {
         navigationFeedback()
     }
     func repeatQuestion() {
-        guard phase == .running, let question = session?.question else { return }
+        guard phase == .running else { return }
         speechError = nil
-        speak(question.spokenText)
+        speakCurrentQuestion()
     }
     func automaticSpeechChanged() {
         if preferences.automaticSpeech { speakNewQuestion() } else { speech.stop() }
     }
     func testVoice(identifier: String? = nil) {
         speechError = nil
-        speak("Eight plus six", voiceIdentifier: identifier)
+        if identifier == nil, let naturalVoice { previewNaturalVoice(naturalVoice) }
+        else { speakApple("Eight plus six", identifier: identifier ?? preferences.voiceIdentifier) }
+    }
+    func previewNaturalVoice(_ voice: NaturalVoice) {
+        speechError = nil
+        speech.speak("Eight plus six", voice: nil, preferences: preferences, natural: voice)
     }
     func stopVoicePreview() {
         if phase != .running { speech.stop() }
     }
     private func speakNewQuestion() {
-        guard preferences.automaticSpeech, phase == .running, let question = session?.question else { return }
-        speak(question.spokenText)
+        guard preferences.automaticSpeech, phase == .running else { return }
+        speakCurrentQuestion()
     }
-    private func speak(_ text: String, voiceIdentifier: String? = nil) {
-        let requested = voiceIdentifier ?? preferences.voiceIdentifier
-        let voice = requested.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: requested)
+    private func speakCurrentQuestion() {
+        guard var current = session, let question = current.question else { return }
+        guard let naturalVoice else {
+            speakApple(question.spokenText, identifier: preferences.voiceIdentifier)
+            return
+        }
+        let upcoming = try? current.prepareNextQuestion(using: &random)
+        session = current
+        speech.speak(question.spokenText, voice: nil, preferences: preferences,
+                     natural: naturalVoice, upcoming: upcoming?.spokenText)
+    }
+    private func speakApple(_ text: String, identifier: String) {
+        let voice = identifier.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: identifier)
         let choice = voice ?? automaticVoice.flatMap { AVSpeechSynthesisVoice(identifier: $0.id) }
             ?? AVSpeechSynthesisVoice(language: speechLanguage)
         speech.speak(text, voice: choice, preferences: preferences)

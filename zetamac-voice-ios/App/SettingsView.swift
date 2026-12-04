@@ -105,6 +105,9 @@ struct SettingsView: View {
                 NavigationLink { ThemeSettingsView() } label: {
                     LabeledContent("Themes", value: model.themePreferences.preset.title)
                 }.accessibilityIdentifier("themeSettingsLink")
+                NavigationLink { AppIconPickerView() } label: {
+                    Text("App Icon")
+                }.accessibilityIdentifier("appIconSettingsLink")
                 Picker("Appearance", selection: $model.preferences.appearance) {
                     ForEach(AppAppearance.allCases) { option in Text(option.title).tag(option) }
                 }.pickerStyle(.segmented).accessibilityIdentifier("appearancePicker")
@@ -119,21 +122,95 @@ struct SettingsView: View {
     }
 }
 
+enum PracticeAppIcon: String, CaseIterable, Identifiable {
+    case jade, ocean, violet, sunset, midnight
+
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var alternateName: String? { self == .jade ? nil : "AppIcon\(title)" }
+    var preview: String { "IconPreview\(title)" }
+
+    @MainActor static var current: Self {
+        allCases.first { $0.alternateName == UIApplication.shared.alternateIconName } ?? .jade
+    }
+}
+
+private struct AppIconPickerView: View {
+    @Environment(\.appTheme) private var theme
+    @EnvironmentObject private var model: PracticeModel
+    @State private var selected = PracticeAppIcon.jade
+    @State private var changing = false
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(PracticeAppIcon.allCases) { icon in
+                    Button { change(to: icon) } label: {
+                        HStack(spacing: 14) {
+                            Image(icon.preview).resizable().frame(width: 48, height: 48)
+                                .clipShape(RoundedRectangle(cornerRadius: 11)).accessibilityHidden(true)
+                            Text(icon.title).foregroundStyle(.primary)
+                            Spacer()
+                            if selected == icon { Image(systemName: "checkmark").foregroundStyle(theme.accent) }
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                        .accessibilityIdentifier("appIcon-\(icon.rawValue)")
+                        .accessibilityAddTraits(selected == icon ? .isSelected : [])
+                }
+            } footer: {
+                Text("Choose the icon that appears on your Home Screen.")
+            }
+            if let error { Text(error).foregroundStyle(.secondary) }
+        }
+        .disabled(changing)
+        .scrollContentBackground(.hidden).background(theme.canvas)
+        .navigationTitle("App Icon").navigationBarTitleDisplayMode(.inline)
+        .onAppear { selected = .current }
+    }
+
+    private func change(to icon: PracticeAppIcon) {
+        guard !changing, icon != selected else { return }
+        guard UIApplication.shared.supportsAlternateIcons else {
+            error = "App icon changes are unavailable on this device."
+            return
+        }
+        changing = true
+        error = nil
+        model.navigationFeedback()
+        Task { @MainActor in
+            defer { changing = false }
+            do {
+                try await UIApplication.shared.setAlternateIconName(icon.alternateName)
+                selected = .current
+            } catch {
+                self.error = "The Home Screen icon couldn't be changed. Try again."
+            }
+        }
+    }
+}
+
 private struct VoicePickerView: View {
     @EnvironmentObject private var model: PracticeModel
     @Environment(\.appTheme) private var theme
     var body: some View {
         List {
             Section {
-                voiceRow(name: "Automatic", detail: automaticDetail, identifier: "")
-            } footer: {
-                Text("Automatic prefers Premium, then Enhanced. Tap a speaker to hear a sample before selecting a voice.")
-            }
-            if model.voices.allSatisfy({ $0.quality == .standard || $0.isNovelty }) {
-                Section("Get a higher-quality voice") {
-                    Text("On your iPhone, go to Settings → Accessibility → Read & Speak → Voices → English. Download a Premium or Enhanced voice, then return here.")
-                        .font(.subheadline)
+                ForEach(NaturalVoice.allCases) { voice in
+                    voiceRow(name: voice.title, detail: "English · Works offline", selected: model.naturalVoice == voice,
+                             identifier: "naturalVoice-\(voice.id)", select: { model.selectNaturalVoice(voice) },
+                             preview: { model.previewNaturalVoice(voice) })
                 }
+            } footer: {
+                Text("Tap a speaker to hear the same question in that voice.")
+            }
+            if let error = model.speechError { Text(error).foregroundStyle(.secondary) }
+            if model.isUITesting {
+                Text("Natural voice playbacks: \(model.naturalPlaybackCount)")
+                    .accessibilityIdentifier("naturalPlaybackCount")
+            }
+            Section("Apple voices") {
+                appleVoiceRow(name: "Apple Automatic", detail: automaticDetail, identifier: "")
             }
             ForEach(InstalledVoice.Quality.allCases.reversed(), id: \.self) { quality in
                 let options = model.voices.filter { $0.quality == quality }
@@ -141,12 +218,11 @@ private struct VoicePickerView: View {
                     Section(quality.title) {
                         ForEach(options) { voice in
                             let dialect = Locale.current.localizedString(forIdentifier: voice.language) ?? voice.language
-                            voiceRow(name: voice.name, detail: dialect, identifier: voice.id)
+                            appleVoiceRow(name: voice.name, detail: dialect, identifier: voice.id)
                         }
                     }
                 }
             }
-            if let error = model.speechError { Text(error).foregroundStyle(.secondary) }
             Link("Apple’s guide to downloading voices", destination: URL(string: "https://support.apple.com/en-us/111798")!)
         }
         .scrollContentBackground(.hidden).background(theme.canvas)
@@ -158,10 +234,15 @@ private struct VoicePickerView: View {
         if let voice = model.automaticVoice { return "\(voice.name) · \(voice.quality.title)" }
         return "Standard English voice"
     }
-    private func voiceRow(name: String, detail: String, identifier: String) -> some View {
-        let selected = (model.selectedVoice?.id ?? "") == identifier
-        return HStack(spacing: 12) {
-            Button { model.preferences.voiceIdentifier = identifier } label: {
+    private func appleVoiceRow(name: String, detail: String, identifier: String) -> some View {
+        let selected = model.naturalVoice == nil && (model.selectedVoice?.id ?? "") == identifier
+        return voiceRow(name: name, detail: detail, selected: selected, identifier: "appleVoice-\(identifier)",
+                        select: { model.selectAppleVoice(identifier) }, preview: { model.testVoice(identifier: identifier) })
+    }
+    private func voiceRow(name: String, detail: String, selected: Bool, identifier: String,
+                          select: @escaping () -> Void, preview: @escaping () -> Void) -> some View {
+        HStack(spacing: 12) {
+            Button(action: select) {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(name).foregroundStyle(.primary)
@@ -170,8 +251,10 @@ private struct VoicePickerView: View {
                     Spacer()
                     if selected { Image(systemName: "checkmark").foregroundStyle(theme.accent) }
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-            Button { model.testVoice(identifier: identifier) } label: {
+            }.buttonStyle(.plain)
+                .accessibilityIdentifier(identifier)
+                .accessibilityValue(selected ? "Selected" : "")
+            Button(action: preview) {
                 Image(systemName: "speaker.wave.2").frame(width: 44, height: 44)
             }.buttonStyle(.borderless).accessibilityLabel("Preview \(name)")
         }

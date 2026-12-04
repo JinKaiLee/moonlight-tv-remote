@@ -121,6 +121,21 @@ final class ArithmeticCoreTests: XCTestCase {
         XCTAssertEqual(session.score, 0); XCTAssertEqual(session.phase, .finished)
         XCTAssertEqual(session.displayedSeconds(at: 500), 0)
     }
+    func testPreparedQuestionIsTheOneShownAfterTheCorrectAnswer() throws {
+        var random = SeededRandom()
+        var session = try PracticeSession(preferences: PracticePreferences())
+        try session.start(at: 0, using: &random)
+        let first = try XCTUnwrap(session.question)
+        let next = try XCTUnwrap(session.prepareNextQuestion(using: &random))
+        XCTAssertNotEqual(first, next)
+        XCTAssertEqual(try session.submit("", at: 1, using: &random), .incorrect)
+        XCTAssertEqual(session.question, first)
+        XCTAssertEqual(try session.prepareNextQuestion(using: &random), next)
+        XCTAssertEqual(try session.submit(String(first.answer), at: 2, using: &random), .advanced)
+        XCTAssertEqual(session.question, next)
+        XCTAssertEqual(session.score, 1)
+        XCTAssertNotEqual(try session.prepareNextQuestion(using: &random), next)
+    }
     func testPausePreservesExactRemainingTimeAndBlocksAnswers() throws {
         var random = SeededRandom()
         var session = try PracticeSession(preferences: PracticePreferences())

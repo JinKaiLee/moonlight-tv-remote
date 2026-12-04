@@ -2,6 +2,7 @@
 .derived/
 .swiftpm/
 dist/
+App/VoiceModel/
 *.xcuserstate
 xcuserdata/
 .DS_Store

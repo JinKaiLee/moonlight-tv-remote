@@ -223,6 +223,7 @@ public struct PracticeSession: Sendable {
     private var lastAnswerElapsed: TimeInterval = 0
     private var deadline: TimeInterval?
     private var pausedRemaining: TimeInterval
+    private var preparedQuestion: ArithmeticQuestion?
 
     public init(preferences: PracticePreferences) throws {
         guard preferences.validationMessages.isEmpty else { throw PracticeError.invalidConfiguration }
@@ -242,6 +243,7 @@ public struct PracticeSession: Sendable {
     }
     public mutating func start<R: RandomNumberGenerator>(at now: TimeInterval, using random: inout R) throws {
         question = try QuestionGenerator.make(rules: preferences.rules, using: &random)
+        preparedQuestion = nil
         score = 0
         answeredQuestions = []
         finishedElapsed = 0
@@ -273,13 +275,21 @@ public struct PracticeSession: Sendable {
         pausedRemaining = 0
         deadline = nil
     }
+    public mutating func prepareNextQuestion<R: RandomNumberGenerator>(using random: inout R) throws -> ArithmeticQuestion? {
+        guard phase == .running else { return nil }
+        if preparedQuestion == nil {
+            preparedQuestion = try QuestionGenerator.make(rules: preferences.rules, avoiding: question, using: &random)
+        }
+        return preparedQuestion
+    }
+
     public mutating func submit<R: RandomNumberGenerator>(_ text: String, at now: TimeInterval,
                                                          using random: inout R) throws -> AnswerResult {
         guard phase == .running else { return .ignored }
         guard !update(at: now) else { return .expired }
         guard !text.isEmpty, text.utf8.allSatisfy({ (48...57).contains($0) }),
               let value = Int(text), value == question?.answer else { return .incorrect }
-        let next = try QuestionGenerator.make(rules: preferences.rules, avoiding: question, using: &random)
+        let next = try preparedQuestion ?? QuestionGenerator.make(rules: preferences.rules, avoiding: question, using: &random)
         let elapsed = self.elapsed(at: now)
         if let question {
             answeredQuestions.append(SolvedQuestion(question: question, seconds: max(0, elapsed - lastAnswerElapsed)))
@@ -287,6 +297,7 @@ public struct PracticeSession: Sendable {
         lastAnswerElapsed = elapsed
         score += 1
         question = next
+        preparedQuestion = nil
         return .advanced
     }
 }

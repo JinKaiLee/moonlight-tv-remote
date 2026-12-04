@@ -103,15 +103,28 @@ final class FeedbackPlayer {
             var value = Int16(max(-1, min(1, sample * fade)) * 32767).littleEndian
             withUnsafeBytes(of: &value) { pcm.append(contentsOf: $0) }
         }
-        var wav = Data()
-        func word<T: FixedWidthInteger>(_ number: T) {
-            var little = number.littleEndian
-            withUnsafeBytes(of: &little) { wav.append(contentsOf: $0) }
-        }
-        wav.append(contentsOf: "RIFF".utf8); word(UInt32(36 + pcm.count))
-        wav.append(contentsOf: "WAVEfmt ".utf8); word(UInt32(16)); word(UInt16(1)); word(UInt16(1))
-        word(UInt32(rate)); word(UInt32(rate * 2)); word(UInt16(2)); word(UInt16(16))
-        wav.append(contentsOf: "data".utf8); word(UInt32(pcm.count)); wav.append(pcm)
-        return wav
+        return waveAudio(pcm: pcm, sampleRate: rate)
     }
+}
+
+func waveAudio(pcm: Data, sampleRate: Int) -> Data {
+    var wav = Data()
+    func word<T: FixedWidthInteger>(_ number: T) {
+        var little = number.littleEndian
+        withUnsafeBytes(of: &little) { wav.append(contentsOf: $0) }
+    }
+    wav.append(contentsOf: "RIFF".utf8)
+    word(UInt32(36 + pcm.count))
+    wav.append(contentsOf: "WAVEfmt ".utf8)
+    word(UInt32(16))
+    word(UInt16(1))
+    word(UInt16(1))
+    word(UInt32(sampleRate))
+    word(UInt32(sampleRate * 2))
+    word(UInt16(2))
+    word(UInt16(16))
+    wav.append(contentsOf: "data".utf8)
+    word(UInt32(pcm.count))
+    wav.append(pcm)
+    return wav
 }
