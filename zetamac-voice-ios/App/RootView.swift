@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @EnvironmentObject private var model: PracticeModel
@@ -12,7 +13,10 @@ struct RootView: View {
                 else { GameView(showingSettings: $showingSettings) }
             }
             .sheet(isPresented: $showingSettings) {
-                NavigationStack { SettingsView() }.environmentObject(model)
+                NavigationStack { SettingsView() }
+                    .environmentObject(model)
+                    .preferredColorScheme(model.preferences.appearance == .system ? nil :
+                        (model.preferences.appearance == .dark ? .dark : .light))
             }
             .onChange(of: model.preferences.automaticSpeech) { _, _ in model.automaticSpeechChanged() }
             .onChange(of: scenePhase) { _, next in if next != .active { model.pause() } }
@@ -107,7 +111,6 @@ struct SetupView: View {
 struct GameView: View {
     @EnvironmentObject private var model: PracticeModel
     @Binding var showingSettings: Bool
-    @FocusState private var answerFocused: Bool
     var body: some View {
         ZStack {
             VStack(spacing: 18) {
@@ -129,23 +132,22 @@ struct GameView: View {
                     .lineLimit(1).minimumScaleFactor(0.30).frame(maxWidth: .infinity)
                     .accessibilityLabel(model.session?.question?.spokenText ?? "")
                     .accessibilityIdentifier("question")
-                TextField("Answer", text: Binding(get: { model.answer }, set: model.updateAnswer))
-                    .keyboardType(.numberPad).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    .font(.system(size: 48, weight: .regular, design: .rounded).monospacedDigit())
-                    .multilineTextAlignment(.center).focused($answerFocused)
-                    .accessibilityLabel("Answer").accessibilityIdentifier("answerField")
-                    .disabled(model.phase != .running)
+                NumericAnswerField(text: model.answer, active: model.phase == .running) { input in
+                    model.updateAnswer(input)
+                    return model.answer
+                }
+                    .frame(height: 64)
                     .padding(.vertical, 8)
                     .overlay(alignment: .bottom) { Rectangle().fill(Color.accentColor.opacity(0.45)).frame(width: 112, height: 2) }
                 Spacer(minLength: 4)
                 if let error = model.speechError { Text(error).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center) }
                 HStack(spacing: 14) {
                     Button {
-                        model.repeatQuestion(); answerFocused = true
+                        model.repeatQuestion()
                     } label: { Label("Repeat", systemImage: "speaker.wave.2") }
                     .buttonStyle(.bordered).accessibilityIdentifier("repeatButton")
                     Button {
-                        model.preferences.automaticSpeech.toggle(); answerFocused = true
+                        model.preferences.automaticSpeech.toggle()
                     } label: {
                         Label(model.preferences.automaticSpeech ? "Speech on" : "Speech off",
                               systemImage: model.preferences.automaticSpeech ? "speaker.wave.2.fill" : "speaker.slash")
@@ -178,8 +180,61 @@ struct GameView: View {
                 }
             }
         }
-        .onAppear { DispatchQueue.main.async { answerFocused = model.phase == .running } }
-        .onChange(of: model.phase) { _, phase in answerFocused = phase == .running }
+    }
+}
+
+// Keep one native input view alive across questions. Reconcile the answer inside
+// the editing event so accepting a correct answer clears the field immediately.
+private struct NumericAnswerField: UIViewRepresentable {
+    let text: String
+    let active: Bool
+    let onEdit: (String) -> String
+
+    func makeCoordinator() -> Coordinator { Coordinator(onEdit: onEdit) }
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.placeholder = "Answer"
+        field.keyboardType = .numberPad
+        field.autocorrectionType = .no
+        field.spellCheckingType = .no
+        field.autocapitalizationType = .none
+        field.textAlignment = .center
+        field.tintColor = UIColor(red: 0.04, green: 0.58, blue: 0.48, alpha: 1)
+        field.font = .monospacedDigitSystemFont(ofSize: 48, weight: .regular)
+        field.adjustsFontSizeToFitWidth = true
+        field.minimumFontSize = 24
+        field.accessibilityLabel = "Answer"
+        field.accessibilityIdentifier = "answerField"
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+        return field
+    }
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.onEdit = onEdit
+        context.coordinator.active = active
+        if field.text != text { field.text = text }
+        field.isEnabled = active
+        if active && !field.isFirstResponder {
+            let coordinator = context.coordinator
+            DispatchQueue.main.async { [weak field] in
+                guard coordinator.active, let field, field.window != nil else { return }
+                field.becomeFirstResponder()
+            }
+        } else if !active && field.isFirstResponder { field.resignFirstResponder() }
+    }
+    static func dismantleUIView(_ field: UITextField, coordinator: Coordinator) {
+        coordinator.active = false
+        field.resignFirstResponder()
+    }
+    final class Coordinator: NSObject {
+        var onEdit: (String) -> String
+        var active = false
+        init(onEdit: @escaping (String) -> String) { self.onEdit = onEdit }
+        @objc func changed(_ field: UITextField) {
+            let accepted = onEdit(field.text ?? "")
+            if field.text != accepted { field.text = accepted }
+        }
     }
 }
 
