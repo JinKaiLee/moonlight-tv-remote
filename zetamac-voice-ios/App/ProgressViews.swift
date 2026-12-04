@@ -32,10 +32,10 @@ struct HomeTabsView: View {
     @State private var selection = 0
     var body: some View {
         TabView(selection: $selection) {
-            DashboardView(showingSettings: $showingSettings)
+            NavigationStack { DashboardView(showingSettings: $showingSettings) }
                 .tabItem { Label("Practice", systemImage: "square.grid.2x2.fill") }.tag(0)
-            StatisticsView().tabItem { Label("Progress", systemImage: "chart.xyaxis.line") }.tag(1)
-            HistoryView().tabItem { Label("History", systemImage: "clock.arrow.circlepath") }.tag(2)
+            NavigationStack { StatisticsView() }.tabItem { Label("Progress", systemImage: "chart.xyaxis.line") }.tag(1)
+            NavigationStack { HistoryView() }.tabItem { Label("History", systemImage: "clock.arrow.circlepath") }.tag(2)
         }.onChange(of: selection) { _, _ in model.navigationFeedback() }
     }
 }
@@ -108,6 +108,7 @@ struct DashboardView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { model.navigationFeedback(); showingSettings = true } label: { Image(systemName: "gearshape") }
                     .accessibilityLabel("Settings")
+                    .accessibilityIdentifier("openSettingsButton")
             }
         }
     }
@@ -246,6 +247,7 @@ struct GameDetailView: View {
                     let solved = game.questions[index]
                     HStack {
                         Text("\(solved.question.displayText) = \(solved.question.answer)").monospacedDigit()
+                            .accessibilityIdentifier("solvedQuestion-\(index)")
                         Spacer()
                         Text(String(format: "%.2fs", solved.seconds)).font(.caption).foregroundStyle(.secondary)
                     }

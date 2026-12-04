@@ -67,7 +67,7 @@ final class ZetamacVoiceUITests: XCTestCase {
     }
     func testPreferencesSurviveRelaunchAndDarkAppearance() throws {
         let app = launch(singleQuestion: false)
-        app.buttons["Settings"].firstMatch.tap()
+        app.buttons["openSettingsButton"].tap()
         let toggle = app.switches["settingsAutoSpeech"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 4))
         // Target the switch itself rather than the center of its full Form row.
@@ -82,7 +82,7 @@ final class ZetamacVoiceUITests: XCTestCase {
         app.terminate()
         app.launchArguments = ["-ui-testing"]
         app.launch()
-        app.buttons["Settings"].firstMatch.tap()
+        app.buttons["openSettingsButton"].tap()
         XCTAssertTrue(app.switches["settingsAutoSpeech"].waitForExistence(timeout: 4))
         XCTAssertEqual(app.switches["settingsAutoSpeech"].value as? String, "0")
         let selectedDark = app.segmentedControls["appearancePicker"].buttons["Dark"]
@@ -107,11 +107,13 @@ final class ZetamacVoiceUITests: XCTestCase {
         XCTAssertTrue(savedGame.waitForExistence(timeout: 5))
         screenshot(app, "History-saved")
         savedGame.tap()
-        if !app.staticTexts["1 + 1 = 2"].exists { app.swipeUp() }
-        XCTAssertTrue(app.staticTexts["1 + 1 = 2"].waitForExistence(timeout: 5))
+        let solved = app.staticTexts["solvedQuestion-0"]
+        for _ in 0..<4 where !solved.isHittable { app.swipeUp() }
+        XCTAssertTrue(solved.waitForExistence(timeout: 5))
+        XCTAssertEqual(solved.label, "1 + 1 = 2")
         screenshot(app, "Session-details")
         let replay = app.buttons["Practice these settings"]
-        if !replay.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !replay.isHittable { app.swipeDown() }
         replay.tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         app.keyboards.keys["2"].tap()

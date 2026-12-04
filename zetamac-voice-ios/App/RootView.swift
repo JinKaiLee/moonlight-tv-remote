@@ -6,12 +6,15 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingSettings = false
     var body: some View {
-        NavigationStack {
-            Group {
-                if model.session == nil { HomeTabsView(showingSettings: $showingSettings) }
-                else if model.phase == .finished { ResultsView() }
-                else { GameView(showingSettings: $showingSettings) }
+        Group {
+            if model.session == nil { HomeTabsView(showingSettings: $showingSettings) }
+            else {
+                NavigationStack {
+                    if model.phase == .finished { ResultsView() }
+                    else { GameView(showingSettings: $showingSettings) }
+                }.id(model.session?.id)
             }
+        }
             .sheet(isPresented: $showingSettings) {
                 NavigationStack { SettingsView() }
                     .environmentObject(model)
@@ -31,8 +34,6 @@ struct RootView: View {
                     }
                 }
             }
-        }
-        .id(model.session?.id)
     }
 }
 
