@@ -148,7 +148,8 @@ final class PracticeModel: ObservableObject {
     }
     private func tick() {
         guard var current = session, current.phase == .running else { return }
-        remainingSeconds = current.displayedSeconds(at: now)
+        let seconds = current.displayedSeconds(at: now)
+        if remainingSeconds != seconds { remainingSeconds = seconds }
         if current.update(at: now) { session = current; finishAudioAndTimer() }
     }
     private func finishAudioAndTimer() {

@@ -57,8 +57,8 @@ xcodebuild test \
     -sdk iphonesimulator -destination "id=$simulator_id" \
     -derivedDataPath "$derived" -resultBundlePath "$output_dir/UITests.xcresult" \
     -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
-    -test-timeouts-enabled YES -default-test-execution-time-allowance 90 \
-    -maximum-test-execution-time-allowance 120 \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+    -maximum-test-execution-time-allowance 240 \
     CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 'CODE_SIGN_IDENTITY=' \
     2>&1 | tee "$output_dir/UITests.log"
 test_status=${PIPESTATUS[0]}

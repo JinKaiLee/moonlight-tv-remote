@@ -13,6 +13,7 @@ final class SpeechPlayer {
 
     init(silentTestMode: Bool = false) {
         self.silentTestMode = silentTestMode
+        guard !silentTestMode else { return }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt

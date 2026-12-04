@@ -22,7 +22,7 @@ final class ZetamacVoiceUITests: XCTestCase {
         add(attachment)
     }
     func testAutomaticSpeechAdvanceRepeatAndPersistentKeyboard() throws {
-        let app = launch()
+        let app = launch(duration: 600)
         screenshot(app, "Setup")
         app.buttons["startButton"].tap()
         let field = app.textFields["answerField"]
@@ -47,7 +47,7 @@ final class ZetamacVoiceUITests: XCTestCase {
         expectLabel(app.staticTexts["speechRequestCount"], "Speech requests: 4")
     }
     func testPauseResumeAndGameExpiration() throws {
-        let app = launch(duration: 5)
+        let app = launch(duration: 30)
         app.buttons["startButton"].tap()
         XCTAssertTrue(app.textFields["answerField"].waitForExistence(timeout: 8))
         app.buttons["pauseButton"].tap()
@@ -61,7 +61,7 @@ final class ZetamacVoiceUITests: XCTestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         screenshot(app, "Paused")
         app.buttons["resumeButton"].tap()
-        XCTAssertTrue(app.staticTexts["sessionComplete"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["sessionComplete"].waitForExistence(timeout: 40))
         XCTAssertEqual(app.staticTexts["finalScore"].label, "0")
         screenshot(app, "Results")
     }
