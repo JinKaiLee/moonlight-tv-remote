@@ -20,6 +20,7 @@ struct Metric: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(value).font(.system(.title2, design: .rounded).weight(.semibold)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.55)
             Text(title).font(.caption).foregroundStyle(.secondary)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

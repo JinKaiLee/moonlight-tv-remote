@@ -119,7 +119,7 @@ struct GameView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         ZStack {
-            VStack(spacing: 18) {
+            VStack(spacing: 10) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("SCORE").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -136,7 +136,7 @@ struct GameView: View {
                 }
                 ProgressView(value: Double(model.remainingSeconds), total: Double(model.session?.preferences.durationSeconds ?? 120))
                     .tint(AppTheme.accent)
-                Spacer(minLength: 4)
+                Spacer(minLength: 0)
                 if model.newRecord {
                     Label("New personal best", systemImage: "trophy.fill")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.gold)
@@ -144,9 +144,9 @@ struct GameView: View {
                 } else if let best = model.previousBest {
                     Text("PERSONAL BEST  \(best)").font(.caption.weight(.semibold)).tracking(1).foregroundStyle(.secondary)
                 }
-                VStack(spacing: 12) {
+                VStack(spacing: 6) {
                 Text(model.session?.question?.displayText ?? "")
-                    .font(.system(size: 66, weight: .medium, design: .rounded))
+                    .font(.system(size: 54, weight: .medium, design: .rounded))
                     .lineLimit(1).minimumScaleFactor(0.30).frame(maxWidth: .infinity)
                     .accessibilityLabel(model.session?.question?.spokenText ?? "")
                     .accessibilityIdentifier("question")
@@ -154,11 +154,12 @@ struct GameView: View {
                     model.updateAnswer(input)
                     return model.answer
                 }
-                    .frame(height: 64)
-                    .padding(.vertical, 8)
+                    .frame(height: 52)
+                    .padding(.vertical, 4)
                     .overlay(alignment: .bottom) { Rectangle().fill(Color.accentColor.opacity(0.45)).frame(width: 112, height: 2) }
-                }.padding(.vertical, 18).practiceCard()
-                Spacer(minLength: 4)
+                }.padding(.vertical, 8).padding(.horizontal, 14)
+                    .background(AppTheme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                Spacer(minLength: 0)
                 if let error = model.speechError { Text(error).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center) }
                 HStack(spacing: 14) {
                     Button {
@@ -173,9 +174,8 @@ struct GameView: View {
                     }
                     .buttonStyle(.bordered).accessibilityIdentifier("autoSpeechButton")
                 }.font(.callout)
-                Text("Correct answers advance automatically.").font(.caption).foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 24).padding(.bottom, 16)
+            .padding(.horizontal, 24).padding(.bottom, 8)
             .accessibilityHidden(model.phase == .paused)
             if model.phase == .paused {
                 VStack(spacing: 22) {
@@ -284,10 +284,14 @@ struct ResultsView: View {
                     .simultaneousGesture(TapGesture().onEnded { model.navigationFeedback() })
             }
             if let error = model.storageError { Text(error).font(.caption).foregroundStyle(.red) }
-            Button("Practice again", action: model.start).buttonStyle(.borderedProminent).controlSize(.large)
-                .accessibilityIdentifier("practiceAgainButton")
-            Button("Back to setup", action: model.returnToSetup).padding(.bottom, 25)
         }.frame(maxWidth: .infinity).padding(24)
         }.background(AppTheme.canvas).navigationBarBackButtonHidden()
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 12) {
+                Button("Practice again", action: model.start).buttonStyle(.borderedProminent).controlSize(.large)
+                    .accessibilityIdentifier("practiceAgainButton")
+                Button("Back to setup", action: model.returnToSetup)
+            }.frame(maxWidth: .infinity).padding(16).background(AppTheme.canvas)
+        }
     }
 }
