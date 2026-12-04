@@ -1,0 +1,126 @@
+import XCTest
+@testable import ArithmeticCore
+
+private struct SeededRandom: RandomNumberGenerator {
+    var state: UInt64 = 0xA11CE
+    mutating func next() -> UInt64 {
+        state &+= 0x9e3779b97f4a7c15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xbf58476d1ce4e5b9
+        value = (value ^ (value >> 27)) &* 0x94d049bb133111eb
+        return value ^ (value >> 31)
+    }
+}
+
+final class ArithmeticCoreTests: XCTestCase {
+    func testEveryOperationHonorsItsRangesAndEquation() throws {
+        var random = SeededRandom()
+        for operation in MathOperation.allCases {
+            let rule = OperationRule(operation: operation, firstMinimum: 3, firstMaximum: 17,
+                                     secondMinimum: 2, secondMaximum: 11)
+            for _ in 0..<2_000 {
+                let q = try QuestionGenerator.make(rules: [rule], using: &random)
+                XCTAssertEqual(q.operation, operation)
+                switch operation {
+                case .addition:
+                    XCTAssertTrue((3...17).contains(q.left)); XCTAssertTrue((2...11).contains(q.right))
+                    XCTAssertEqual(q.answer, q.left + q.right)
+                case .subtraction:
+                    XCTAssertTrue((3...17).contains(q.answer)); XCTAssertTrue((2...11).contains(q.right))
+                    XCTAssertEqual(q.left - q.right, q.answer)
+                case .multiplication:
+                    XCTAssertTrue((3...17).contains(q.left)); XCTAssertTrue((2...11).contains(q.right))
+                    XCTAssertEqual(q.answer, q.left * q.right)
+                case .division:
+                    XCTAssertTrue((3...17).contains(q.answer)); XCTAssertTrue((2...11).contains(q.right))
+                    XCTAssertEqual(q.left % q.right, 0); XCTAssertEqual(q.left / q.right, q.answer)
+                }
+            }
+        }
+    }
+    func testDisabledOperationsAreNeverChosen() throws {
+        var prefs = PracticePreferences()
+        for index in prefs.rules.indices { prefs.rules[index].enabled = prefs.rules[index].operation == .division }
+        var random = SeededRandom()
+        for _ in 0..<200 { XCTAssertEqual(try QuestionGenerator.make(rules: prefs.rules, using: &random).operation, .division) }
+    }
+    func testInvalidRulesFailBeforeConstructingARandomRange() {
+        var random = SeededRandom()
+        let badRules = [
+            OperationRule(operation: .addition, firstMinimum: 4, firstMaximum: 2, secondMinimum: 1, secondMaximum: 2),
+            OperationRule(operation: .division, firstMinimum: 1, firstMaximum: 2, secondMinimum: 0, secondMaximum: 2),
+            OperationRule(operation: .addition, firstMinimum: 0, firstMaximum: 10_000, secondMinimum: 1, secondMaximum: 2)
+        ]
+        for rule in badRules { XCTAssertThrowsError(try QuestionGenerator.make(rules: [rule], using: &random)) }
+        XCTAssertThrowsError(try QuestionGenerator.make(rules: [], using: &random))
+    }
+    func testSingleQuestionRangeAndZeroDoNotHang() throws {
+        var random = SeededRandom()
+        let rule = OperationRule(operation: .division, firstMinimum: 0, firstMaximum: 0, secondMinimum: 7, secondMaximum: 7)
+        let first = try QuestionGenerator.make(rules: [rule], using: &random)
+        let next = try QuestionGenerator.make(rules: [rule], avoiding: first, using: &random)
+        XCTAssertEqual(first, next); XCTAssertEqual(next.answer, 0); XCTAssertEqual(next.right, 7)
+    }
+    func testCorrectAnswerAdvancesImmediatelyAndWrongInputDoesNot() throws {
+        var random = SeededRandom()
+        var session = try PracticeSession(preferences: PracticePreferences())
+        try session.start(at: 100, using: &random)
+        let original = try XCTUnwrap(session.question)
+        for wrong in ["", "abc", "1x", "-1", "99999999999999999999999999999"] {
+            XCTAssertEqual(try session.submit(wrong, at: 101, using: &random), .incorrect)
+            XCTAssertEqual(session.score, 0); XCTAssertEqual(session.question, original)
+        }
+        XCTAssertEqual(try session.submit(String(original.answer), at: 101, using: &random), .advanced)
+        XCTAssertEqual(session.score, 1); XCTAssertNotNil(session.question)
+        XCTAssertNotEqual(session.question, original)
+    }
+    func testDeadlineRejectsLateAnswerAndTimerDoesNotDrift() throws {
+        var prefs = PracticePreferences(); prefs.durationSeconds = 10
+        var random = SeededRandom()
+        var session = try PracticeSession(preferences: prefs)
+        try session.start(at: 100, using: &random)
+        XCTAssertEqual(session.displayedSeconds(at: 100), 10)
+        XCTAssertEqual(session.displayedSeconds(at: 106.4), 4)
+        let answer = String(try XCTUnwrap(session.question).answer)
+        XCTAssertEqual(try session.submit(answer, at: 110, using: &random), .expired)
+        XCTAssertEqual(session.score, 0); XCTAssertEqual(session.phase, .finished)
+        XCTAssertEqual(session.displayedSeconds(at: 500), 0)
+    }
+    func testPausePreservesExactRemainingTimeAndBlocksAnswers() throws {
+        var random = SeededRandom()
+        var session = try PracticeSession(preferences: PracticePreferences())
+        try session.start(at: 50, using: &random)
+        session.pause(at: 60.25)
+        XCTAssertEqual(session.phase, .paused)
+        XCTAssertEqual(session.remaining(at: 9_999), 109.75, accuracy: 0.00001)
+        let answer = String(try XCTUnwrap(session.question).answer)
+        XCTAssertEqual(try session.submit(answer, at: 61, using: &random), .ignored)
+        session.resume(at: 1_000)
+        XCTAssertEqual(session.phase, .running)
+        XCTAssertEqual(session.remaining(at: 1_010), 99.75, accuracy: 0.00001)
+        XCTAssertTrue(session.update(at: 1_109.75)); XCTAssertEqual(session.phase, .finished)
+    }
+    func testSpeechContainsOnlyTheQuestion() throws {
+        var random = SeededRandom()
+        for operation in MathOperation.allCases {
+            let rule = OperationRule(operation: operation, firstMinimum: 8, firstMaximum: 8, secondMinimum: 2, secondMaximum: 2)
+            let q = try QuestionGenerator.make(rules: [rule], using: &random)
+            XCTAssertEqual(q.spokenText, "\(q.left) \(operation.spokenOperator) \(q.right)")
+            XCTAssertFalse(q.spokenText.contains("score")); XCTAssertFalse(q.spokenText.contains("timer"))
+        }
+    }
+    func testPreferencesRoundTripRetainsEverySetting() throws {
+        var prefs = PracticePreferences()
+        prefs.durationSeconds = 73; prefs.automaticSpeech = false
+        prefs.voiceIdentifier = "example.installed.voice"; prefs.speechRate = 0.61; prefs.speechVolume = 0.37
+        prefs.appearance = .dark; prefs.rules[0].firstMaximum = 45; prefs.rules[1].enabled = false
+        XCTAssertEqual(try JSONDecoder().decode(PracticePreferences.self, from: JSONEncoder().encode(prefs)), prefs)
+    }
+    func testConfigurationRequiresAnOperationAndValidDuration() {
+        var prefs = PracticePreferences()
+        for i in prefs.rules.indices { prefs.rules[i].enabled = false }
+        XCTAssertThrowsError(try PracticeSession(preferences: prefs))
+        prefs.rules[0].enabled = true; prefs.durationSeconds = 0
+        XCTAssertThrowsError(try PracticeSession(preferences: prefs))
+    }
+}

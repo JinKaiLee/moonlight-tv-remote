@@ -1,0 +1,19 @@
+# Zetamac Voice
+
+A native, offline iPhone arithmetic drill built with SwiftUI and AVSpeechSynthesizer. Requires iOS 17 or later, including iOS 26 and iPhone 14 Pro.
+
+Start a session, type each answer, and the next question appears and speaks immediately after a correct answer. Enter is not required, and the number keyboard stays focused. Repeat works even when automatic speech is off. Speech reads only the question. Pause suspends both the countdown and speech; leaving the app also pauses the session.
+
+Settings persist through AppStorage. Each operation has its own two whole-number ranges from 0 to 9,999. Subtraction reverses addition: choose the answer and subtrahend ranges. Division reverses multiplication: choose the quotient and nonzero divisor ranges. This keeps all answers nonnegative integers. Duration is adjustable from 1 to 3,600 seconds. English voices installed on the phone, speaking speed, speech volume, automatic speech, and system/light/dark appearance can be selected. Audio follows the system-selected output, including AirPods and Bluetooth headphones.
+
+The app has no server, analytics, advertising, microphone input, downloaded question bank, or third-party runtime dependency. Speech uses the device's installed voices. It does not load or wrap the Zetamac website.
+
+## Project
+
+Open `ZetamacVoice.xcodeproj`, select the shared `ZetamacVoice` scheme, and build. `Core/ArithmeticCore.swift` is shared between the app and the Swift Package core tests. The complete Xcode project is checked in; `BuildScripts/create_project.py` can reproduce it without XcodeGen or CocoaPods.
+
+`swift test` exercises generation/ranges, exact division, answer advancement, invalid input, deadline boundaries, pause/resume, and preference encoding. The Xcode UI tests exercise the actual app's answer field, keyboard focus, speech-request dispatch, repeat/auto-speech controls, countdown expiration, and preferences surviving relaunch. UI tests replace audio output with a silent request counter; physical iPhone playback and headphone routing need a device check after installation.
+
+`BuildScripts/build-ios.sh OUTPUT_DIRECTORY` checks Xcode and the iOS SDK, runs both test suites on a newly created iPhone 14 Pro simulator, and builds an unsigned ARM64 iPhone device app. It packages the real device executable as `ZetamacVoice-unsigned.ipa`, suitable for signing with an existing iPhone Signulous membership. No Apple signing account or private signing material is required by the build service. The source project, checksums, build details, and test artifacts accompany the build.
+
+Inspired by the question format and fast answer flow of arithmetic.zetamac.com. This implementation is independent source code.

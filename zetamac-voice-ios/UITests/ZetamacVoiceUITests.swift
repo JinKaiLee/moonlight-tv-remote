@@ -1,0 +1,89 @@
+import XCTest
+
+final class ZetamacVoiceUITests: XCTestCase {
+    override func setUpWithError() throws { continueAfterFailure = false }
+
+    private func launch(singleQuestion: Bool = true, duration: Int = 60, reset: Bool = true) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing"]
+        if reset { app.launchArguments.append("-reset-preferences") }
+        if singleQuestion { app.launchArguments += ["-single-question", "-test-duration", String(duration)] }
+        app.launch()
+        return app
+    }
+    private func expectLabel(_ element: XCUIElement, _ value: String, timeout: TimeInterval = 5) {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", value), object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: timeout), .completed)
+    }
+    private func screenshot(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+    func testAutomaticSpeechAdvanceRepeatAndPersistentKeyboard() throws {
+        let app = launch()
+        screenshot(app, "Setup")
+        app.buttons["startButton"].tap()
+        let field = app.textFields["answerField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        expectLabel(app.staticTexts["speechRequestCount"], "Speech requests: 1")
+        XCTAssertEqual(app.staticTexts["question"].label, "1 plus 1")
+        screenshot(app, "Practice-light")
+        field.typeText("2")
+        expectLabel(app.staticTexts["scoreValue"], "1")
+        expectLabel(app.staticTexts["speechRequestCount"], "Speech requests: 2")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        XCTAssertTrue(["", "Answer"].contains(field.value as? String ?? ""))
+        app.buttons["repeatButton"].tap()
+        expectLabel(app.staticTexts["speechRequestCount"], "Speech requests: 3")
+        app.buttons["autoSpeechButton"].tap()
+        field.typeText("2")
+        expectLabel(app.staticTexts["scoreValue"], "2")
+        XCTAssertEqual(app.staticTexts["speechRequestCount"].label, "Speech requests: 3")
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        app.buttons["autoSpeechButton"].tap()
+        expectLabel(app.staticTexts["speechRequestCount"], "Speech requests: 4")
+    }
+    func testPauseResumeAndGameExpiration() throws {
+        let app = launch(duration: 5)
+        app.buttons["startButton"].tap()
+        XCTAssertTrue(app.textFields["answerField"].waitForExistence(timeout: 8))
+        app.buttons["pauseButton"].tap()
+        let paused = app.staticTexts["pausedCountdown"]
+        XCTAssertTrue(paused.waitForExistence(timeout: 3))
+        let remaining = paused.label
+        let delay = expectation(description: "Paused clock remains fixed")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { delay.fulfill() }
+        wait(for: [delay], timeout: 3)
+        XCTAssertEqual(paused.label, remaining)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        screenshot(app, "Paused")
+        app.buttons["resumeButton"].tap()
+        XCTAssertTrue(app.staticTexts["sessionComplete"].waitForExistence(timeout: 10))
+        XCTAssertEqual(app.staticTexts["finalScore"].label, "0")
+        screenshot(app, "Results")
+    }
+    func testPreferencesSurviveRelaunchAndDarkAppearance() throws {
+        let app = launch(singleQuestion: false)
+        app.buttons["Settings"].firstMatch.tap()
+        let toggle = app.switches["settingsAutoSpeech"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 4))
+        toggle.tap()
+        let dark = app.segmentedControls["appearancePicker"].buttons["Dark"]
+        if !dark.isHittable { app.swipeUp() }
+        dark.tap()
+        screenshot(app, "Settings-dark")
+        app.buttons["settingsDone"].tap()
+        app.terminate()
+        app.launchArguments = ["-ui-testing"]
+        app.launch()
+        app.buttons["Settings"].firstMatch.tap()
+        XCTAssertTrue(app.switches["settingsAutoSpeech"].waitForExistence(timeout: 4))
+        XCTAssertEqual(app.switches["settingsAutoSpeech"].value as? String, "0")
+        let selectedDark = app.segmentedControls["appearancePicker"].buttons["Dark"]
+        if !selectedDark.isHittable { app.swipeUp() }
+        XCTAssertTrue(selectedDark.isSelected)
+    }
+}

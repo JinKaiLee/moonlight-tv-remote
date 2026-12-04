@@ -1,0 +1,50 @@
+name: Build Zetamac Voice for iPhone
+on:
+  workflow_dispatch:
+  push:
+    branches: [zetamac-voice-ios-v1]
+    paths:
+      - 'zetamac-voice-ios/**'
+      - '.github/workflows/build-zetamac-voice.yml'
+permissions:
+  contents: read
+concurrency:
+  group: zetamac-voice-ios-build
+  cancel-in-progress: false
+jobs:
+  build:
+    if: ${{ github.event.repository.private == false }}
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    steps:
+      - name: Get app source
+        uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          persist-credentials: false
+      - name: Check Xcode, test on iPhone 14 Pro and build ARM64 IPA
+        shell: bash
+        run: bash zetamac-voice-ios/BuildScripts/build-ios.sh "$GITHUB_WORKSPACE/out-ios"
+      - name: Save iPhone IPA and source
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ZetamacVoice-iPhone
+          path: |
+            out-ios/ZetamacVoice-unsigned.ipa
+            out-ios/ZetamacVoice-Source.zip
+            out-ios/BuildInfo.json
+            out-ios/preflight.txt
+            out-ios/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 7
+      - name: Save test results and screenshots
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ZetamacVoice-TestResults
+          path: |
+            out-ios/*.txt
+            out-ios/*.log
+            out-ios/Screenshots
+            out-ios/UITests.xcresult
+          if-no-files-found: warn
+          retention-days: 5
