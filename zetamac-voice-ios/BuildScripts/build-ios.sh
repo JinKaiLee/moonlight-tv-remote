@@ -60,7 +60,7 @@ xcodebuild test \
     -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 \
     -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
     -maximum-test-execution-time-allowance 240 \
-    CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 'CODE_SIGN_IDENTITY=' \
+    ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO 'CODE_SIGN_IDENTITY=' \
     2>&1 | tee "$output_dir/UITests.log"
 test_status=${PIPESTATUS[0]}
 set -e
