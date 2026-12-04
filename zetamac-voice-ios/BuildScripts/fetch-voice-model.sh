@@ -4,7 +4,7 @@ set -euo pipefail
 project_dir="$(cd -- "$(dirname -- "$0")/.." && pwd)"
 model_name=kitten-nano-en-v0_8-int8
 model_url="https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/$model_name.tar.bz2"
-checksum=6fa5be852612ce761094ba74ee6123b4fc4acafefa79bf64dc63acae4a83af2fd
+checksum=6fa5be852612ce761094ba74ee6123b4fc4acfefa79bf64dc63acae4a83af2fd
 destination="$project_dir/App/VoiceModel"
 if [ -f "$destination/.archive-sha256" ] &&
    [ "$(cat "$destination/.archive-sha256")" = "$checksum" ] &&
