@@ -107,7 +107,7 @@ public struct PracticePreferences: Codable, Equatable, Sendable {
     }
 }
 
-public struct ArithmeticQuestion: Equatable, Sendable {
+public struct ArithmeticQuestion: Codable, Equatable, Sendable {
     public let operation: MathOperation
     public let left: Int
     public let right: Int
@@ -150,10 +150,14 @@ public enum SessionPhase: String, Equatable, Sendable { case ready, running, pau
 public enum AnswerResult: Equatable { case advanced, incorrect, ignored, expired }
 
 public struct PracticeSession: Sendable {
+    public let id = UUID()
     public private(set) var phase = SessionPhase.ready
     public private(set) var score = 0
     public private(set) var question: ArithmeticQuestion?
     public let preferences: PracticePreferences
+    public private(set) var answeredQuestions: [SolvedQuestion] = []
+    private var finishedElapsed: TimeInterval = 0
+    private var lastAnswerElapsed: TimeInterval = 0
     private var deadline: TimeInterval?
     private var pausedRemaining: TimeInterval
 
@@ -170,16 +174,22 @@ public struct PracticeSession: Sendable {
         }
     }
     public func displayedSeconds(at now: TimeInterval) -> Int { Int(ceil(remaining(at: now))) }
+    public func elapsed(at now: TimeInterval) -> TimeInterval {
+        phase == .finished ? finishedElapsed : max(0, Double(preferences.durationSeconds) - remaining(at: now))
+    }
     public mutating func start<R: RandomNumberGenerator>(at now: TimeInterval, using random: inout R) throws {
         question = try QuestionGenerator.make(rules: preferences.rules, using: &random)
         score = 0
+        answeredQuestions = []
+        finishedElapsed = 0
+        lastAnswerElapsed = 0
         phase = .running
         pausedRemaining = TimeInterval(preferences.durationSeconds)
         deadline = now + pausedRemaining
     }
     @discardableResult public mutating func update(at now: TimeInterval) -> Bool {
         guard phase == .running, remaining(at: now) <= 0 else { return false }
-        finish()
+        finish(at: now)
         return true
     }
     public mutating func pause(at now: TimeInterval) {
@@ -193,7 +203,9 @@ public struct PracticeSession: Sendable {
         deadline = now + pausedRemaining
         phase = .running
     }
-    public mutating func finish() {
+    public mutating func finish(at now: TimeInterval) {
+        guard phase != .finished else { return }
+        finishedElapsed = elapsed(at: now)
         phase = .finished
         pausedRemaining = 0
         deadline = nil
@@ -205,8 +217,86 @@ public struct PracticeSession: Sendable {
         guard !text.isEmpty, text.utf8.allSatisfy({ (48...57).contains($0) }),
               let value = Int(text), value == question?.answer else { return .incorrect }
         let next = try QuestionGenerator.make(rules: preferences.rules, avoiding: question, using: &random)
+        let elapsed = self.elapsed(at: now)
+        if let question {
+            answeredQuestions.append(SolvedQuestion(question: question, seconds: max(0, elapsed - lastAnswerElapsed)))
+        }
+        lastAnswerElapsed = elapsed
         score += 1
         question = next
         return .advanced
+    }
+}
+
+public struct SolvedQuestion: Codable, Equatable, Sendable {
+    public let question: ArithmeticQuestion
+    public let seconds: TimeInterval
+    public init(question: ArithmeticQuestion, seconds: TimeInterval) {
+        self.question = question
+        self.seconds = seconds
+    }
+}
+
+extension PracticePreferences {
+    // Speech and appearance do not change the difficulty of a challenge.
+    public var challengeKey: String {
+        ([String(durationSeconds)] + rules.filter(\.enabled).sorted { $0.operation.rawValue < $1.operation.rawValue }.map {
+            "\($0.operation.rawValue):\($0.firstMinimum):\($0.firstMaximum):\($0.secondMinimum):\($0.secondMaximum)"
+        }).joined(separator: "|")
+    }
+    public var challengeTitle: String {
+        let duration = durationSeconds % 60 == 0 ? "\(durationSeconds / 60) min" : "\(durationSeconds) sec"
+        return duration + " · " + rules.filter(\.enabled).map { $0.operation.symbol }.joined(separator: " ")
+    }
+}
+
+public struct GameRecord: Codable, Equatable, Identifiable, Sendable {
+    public let id: UUID
+    public let date: Date
+    public let preferences: PracticePreferences
+    public let score: Int
+    public let elapsedSeconds: TimeInterval
+    public let completed: Bool
+    public let questions: [SolvedQuestion]
+    public var answersPerMinute: Double { elapsedSeconds > 0 ? Double(score) * 60 / elapsedSeconds : 0 }
+    public var averageAnswerSeconds: Double? {
+        questions.isEmpty ? nil : questions.reduce(0) { $0 + $1.seconds } / Double(questions.count)
+    }
+    public init(session: PracticeSession, date: Date = Date()) {
+        id = session.id
+        self.date = date
+        preferences = session.preferences
+        score = session.score
+        elapsedSeconds = session.elapsed(at: 0)
+        completed = elapsedSeconds >= Double(preferences.durationSeconds) - 0.01
+        questions = session.answeredQuestions
+    }
+}
+
+public struct GameArchive: Codable, Equatable, Sendable {
+    public var games: [GameRecord]
+    public init(games: [GameRecord] = []) { self.games = games }
+    public mutating func insert(_ game: GameRecord) {
+        guard !games.contains(where: { $0.id == game.id }) else { return }
+        games.append(game)
+        games.sort { $0.date > $1.date }
+    }
+    public func best(for preferences: PracticePreferences) -> Int? {
+        games.filter { $0.preferences.challengeKey == preferences.challengeKey }.map(\.score).max()
+    }
+    public var totalAnswers: Int { games.reduce(0) { $0 + $1.score } }
+    public var totalSeconds: Double { games.reduce(0) { $0 + $1.elapsedSeconds } }
+}
+
+public struct GameHistoryStore: Sendable {
+    public let url: URL
+    public init(url: URL) { self.url = url }
+    public func load() throws -> GameArchive {
+        guard FileManager.default.fileExists(atPath: url.path) else { return GameArchive() }
+        return try JSONDecoder().decode(GameArchive.self, from: Data(contentsOf: url))
+    }
+    public func save(_ archive: GameArchive) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(archive).write(to: url, options: .atomic)
     }
 }

@@ -12,6 +12,15 @@ struct InstalledVoice: Identifiable {
 @MainActor
 final class PracticeModel: ObservableObject {
     @AppStorage("zetamac.preferences.v1") private var archivedPreferences = Data()
+    @AppStorage("zetamac.feedback.v1") private var archivedFeedback = Data()
+    @Published var feedbackPreferences = FeedbackPreferences() {
+        didSet { if let data = try? JSONEncoder().encode(feedbackPreferences) { archivedFeedback = data } }
+    }
+    @Published private(set) var archive = GameArchive()
+    @Published private(set) var storageError: String?
+    @Published private(set) var previousBest: Int?
+    @Published private(set) var newRecord = false
+    @Published private(set) var recordCelebrationCount = 0
     @Published var preferences = PracticePreferences() {
         didSet {
             if let data = try? JSONEncoder().encode(preferences) { archivedPreferences = data }
@@ -26,6 +35,9 @@ final class PracticeModel: ObservableObject {
     let voices: [InstalledVoice]
     let isUITesting: Bool
     private let speech: SpeechPlayer
+    private let feedback: FeedbackPlayer
+    private let historyStore: GameHistoryStore
+    private var historyCanBeSaved = true
     private var random = SystemRandomNumberGenerator()
     private var timer: Timer?
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
@@ -35,14 +47,22 @@ final class PracticeModel: ObservableObject {
         let testing = arguments.contains("-ui-testing")
         isUITesting = testing
         speech = SpeechPlayer(silentTestMode: testing)
+        feedback = FeedbackPlayer(silent: testing)
+        let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ZetamacVoice", isDirectory: true)
+        historyStore = GameHistoryStore(url: directory.appendingPathComponent(testing ? "TestHistory.json" : "History.json"))
         voices = AVSpeechSynthesisVoice.speechVoices()
             .filter { $0.language.hasPrefix("en") }
             .sorted { ($0.language, $0.name, $0.identifier) < ($1.language, $1.name, $1.identifier) }
             .map { InstalledVoice(id: $0.identifier, name: $0.name, language: $0.language) }
-        if arguments.contains("-reset-preferences") { archivedPreferences = Data() }
+        if testing && arguments.contains("-reset-history") { try? FileManager.default.removeItem(at: historyStore.url) }
+        do { archive = try historyStore.load() }
+        catch { historyCanBeSaved = false; storageError = "Saved history couldn't be read. Your existing file has been kept safe." }
+        if arguments.contains("-reset-preferences") { archivedPreferences = Data(); archivedFeedback = Data() }
         if let saved = try? JSONDecoder().decode(PracticePreferences.self, from: archivedPreferences) {
             preferences = saved
         }
+        if let saved = try? JSONDecoder().decode(FeedbackPreferences.self, from: archivedFeedback) { feedbackPreferences = saved }
         if isUITesting && arguments.contains("-single-question") {
             var test = PracticePreferences()
             test.rules = [.init(operation: .addition, firstMinimum: 1, firstMaximum: 1, secondMinimum: 1, secondMaximum: 1)]
@@ -60,6 +80,15 @@ final class PracticeModel: ObservableObject {
     var phase: SessionPhase { session?.phase ?? .ready }
     var score: Int { session?.score ?? 0 }
     var countdown: String { String(format: "%d:%02d", remainingSeconds / 60, remainingSeconds % 60) }
+    var currentBest: Int? { archive.best(for: preferences) }
+    var currentRecord: GameRecord? { guard let id = session?.id else { return nil }; return archive.games.first { $0.id == id } }
+    func navigationFeedback() { feedback.play(.navigation, preferences: feedbackPreferences) }
+    func previewCelebration() { feedback.play(.record, preferences: feedbackPreferences) }
+    func practiceAgain(_ game: GameRecord) {
+        preferences.durationSeconds = game.preferences.durationSeconds
+        preferences.rules = game.preferences.rules
+        start()
+    }
 
     func start() {
         do {
@@ -70,7 +99,10 @@ final class PracticeModel: ObservableObject {
             speechError = nil
             configurationError = nil
             session = next
+            previousBest = archive.best(for: next.preferences)
+            newRecord = false
             remainingSeconds = preferences.durationSeconds
+            navigationFeedback()
             startTimer()
             speakNewQuestion()
         } catch { configurationError = preferences.validationMessages.first ?? "Check your practice settings." }
@@ -88,6 +120,11 @@ final class PracticeModel: ObservableObject {
             switch result {
             case .advanced:
                 answer = ""
+                if let previousBest, current.score > previousBest, !newRecord {
+                    newRecord = true
+                    recordCelebrationCount += 1
+                    feedback.play(.record, preferences: feedbackPreferences)
+                }
                 speakNewQuestion()
             case .expired:
                 finishAudioAndTimer()
@@ -99,28 +136,33 @@ final class PracticeModel: ObservableObject {
         guard var current = session, current.phase == .running else { return }
         current.pause(at: now)
         session = current
+        if current.phase == .finished { finishAudioAndTimer(); return }
         remainingSeconds = current.displayedSeconds(at: now)
         timer?.invalidate()
         timer = nil
         speech.stop()
+        navigationFeedback()
     }
     func resume() {
         guard var current = session, current.phase == .paused else { return }
         current.resume(at: now)
         session = current
         startTimer()
+        navigationFeedback()
         speakNewQuestion()
     }
     func end() {
         guard var current = session else { return }
-        current.finish()
+        current.finish(at: now)
         session = current
         finishAudioAndTimer()
+        feedback.play(.finish, preferences: feedbackPreferences)
     }
     func returnToSetup() {
         finishAudioAndTimer()
         session = nil
         answer = ""
+        navigationFeedback()
     }
     func repeatQuestion() {
         guard phase == .running, let question = session?.question else { return }
@@ -157,5 +199,11 @@ final class PracticeModel: ObservableObject {
         timer = nil
         speech.stop()
         remainingSeconds = 0
+        guard let current = session, current.phase == .finished,
+              !archive.games.contains(where: { $0.id == current.id }) else { return }
+        archive.insert(GameRecord(session: current))
+        guard historyCanBeSaved else { return }
+        do { try historyStore.save(archive); storageError = nil }
+        catch { storageError = "This game's history couldn't be saved to storage. Keep the app open and try another session." }
     }
 }

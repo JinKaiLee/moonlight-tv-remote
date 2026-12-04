@@ -1,5 +1,7 @@
 # Zetamac Voice
 
+Version 1.1 adds automatic offline game history, session details with solved questions and timing, progress charts, matching-settings personal bests, a one-time high-score chime, soft navigation sounds, independent effects volume and haptic controls. Ended-early sessions are labeled. Existing speech and practice preferences remain compatible; history begins with sessions played in this update because version 1.0 did not store games. Install updates over the existing app to retain preferences and history.
+
 A native, offline iPhone arithmetic drill built with SwiftUI and AVSpeechSynthesizer. Requires iOS 17 or later, including iOS 26 and iPhone 14 Pro.
 
 Start a session, type each answer, and the next question appears and speaks immediately after a correct answer. Enter is not required, and the number keyboard stays focused. Repeat works even when automatic speech is off. Speech reads only the question. Pause suspends both the countdown and speech; leaving the app also pauses the session.

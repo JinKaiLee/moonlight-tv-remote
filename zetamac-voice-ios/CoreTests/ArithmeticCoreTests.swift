@@ -123,4 +123,88 @@ final class ArithmeticCoreTests: XCTestCase {
         prefs.rules[0].enabled = true; prefs.durationSeconds = 0
         XCTAssertThrowsError(try PracticeSession(preferences: prefs))
     }
+    private func game(score: Int, preferences: PracticePreferences = PracticePreferences(), date: Date = Date(timeIntervalSince1970: 1000)) throws -> GameRecord {
+        var random = SeededRandom()
+        var session = try PracticeSession(preferences: preferences)
+        try session.start(at: 100, using: &random)
+        for index in 0..<score {
+            let answer = String(try XCTUnwrap(session.question).answer)
+            XCTAssertEqual(try session.submit(answer, at: 101 + Double(index), using: &random), .advanced)
+        }
+        session.finish(at: 102 + Double(score))
+        return GameRecord(session: session, date: date)
+    }
+    func testSavedQuestionTimesAndSessionDurationExcludePauses() throws {
+        var random = SeededRandom()
+        var session = try PracticeSession(preferences: PracticePreferences())
+        try session.start(at: 100, using: &random)
+        let first = try XCTUnwrap(session.question)
+        XCTAssertEqual(try session.submit(String(first.answer), at: 101, using: &random), .advanced)
+        session.pause(at: 103)
+        session.resume(at: 203)
+        let second = try XCTUnwrap(session.question)
+        XCTAssertEqual(try session.submit(String(second.answer), at: 205, using: &random), .advanced)
+        session.finish(at: 207)
+        session.finish(at: 900)
+        let saved = GameRecord(session: session)
+        XCTAssertEqual(saved.score, 2)
+        XCTAssertEqual(saved.elapsedSeconds, 7, accuracy: 0.00001)
+        XCTAssertFalse(saved.completed)
+        XCTAssertEqual(saved.questions.map(\.question), [first, second])
+        XCTAssertEqual(saved.questions[0].seconds, 1, accuracy: 0.00001)
+        XCTAssertEqual(saved.questions[1].seconds, 4, accuracy: 0.00001)
+        XCTAssertEqual(saved.answersPerMinute, 120.0 / 7, accuracy: 0.00001)
+    }
+    func testExpiredSessionSavesFullDurationAndZeroScoreSafely() throws {
+        var random = SeededRandom()
+        var preferences = PracticePreferences(); preferences.durationSeconds = 5
+        var session = try PracticeSession(preferences: preferences)
+        try session.start(at: 100, using: &random)
+        XCTAssertTrue(session.update(at: 108))
+        let saved = GameRecord(session: session)
+        XCTAssertEqual(saved.elapsedSeconds, 5)
+        XCTAssertTrue(saved.completed)
+        XCTAssertEqual(saved.answersPerMinute, 0)
+        XCTAssertNil(saved.averageAnswerSeconds)
+    }
+    func testBestScoresMatchDurationAndRangesButIgnoreVoiceAndDisabledRules() throws {
+        var archive = GameArchive()
+        let original = try game(score: 2)
+        archive.insert(original)
+        var preferences = original.preferences
+        preferences.voiceIdentifier = "different.voice"
+        preferences.automaticSpeech = false
+        preferences.appearance = .dark
+        preferences.rules.reverse()
+        XCTAssertEqual(archive.best(for: preferences), 2)
+        preferences.durationSeconds = 60
+        XCTAssertNil(archive.best(for: preferences))
+        preferences.durationSeconds = 120
+        preferences.rules[0].firstMaximum += 1
+        XCTAssertNil(archive.best(for: preferences))
+        var single = PracticePreferences()
+        single.rules[1].enabled = false
+        archive.insert(try game(score: 1, preferences: single))
+        single.rules[1].firstMaximum += 10
+        XCTAssertEqual(archive.best(for: single), 1)
+    }
+    func testHistoryIsDeduplicatedAndSurvivesARealStoreReload() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("History.json")
+        let store = GameHistoryStore(url: url)
+        XCTAssertEqual(try store.load(), GameArchive())
+        let older = try game(score: 2)
+        let newer = try game(score: 3, date: Date(timeIntervalSince1970: 2000))
+        var archive = GameArchive()
+        archive.insert(older); archive.insert(newer); archive.insert(newer)
+        XCTAssertEqual(archive.games.map(\.id), [newer.id, older.id])
+        XCTAssertEqual(archive.totalAnswers, 5)
+        try store.save(archive)
+        XCTAssertEqual(try GameHistoryStore(url: url).load(), archive)
+        let damaged = Data("unreadable history".utf8)
+        try damaged.write(to: url)
+        XCTAssertThrowsError(try store.load())
+        XCTAssertEqual(try Data(contentsOf: url), damaged)
+    }
 }

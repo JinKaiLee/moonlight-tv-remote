@@ -2,6 +2,7 @@ import AVKit
 import SwiftUI
 
 struct RuleEditor: View {
+    @EnvironmentObject private var model: PracticeModel
     @Binding var rule: OperationRule
     var body: some View {
         Form {
@@ -22,6 +23,7 @@ struct RuleEditor: View {
             }
         }
         .navigationTitle(rule.operation.title).navigationBarTitleDisplayMode(.inline)
+        .onAppear { model.navigationFeedback() }
     }
 }
 
@@ -49,7 +51,7 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settingsAutoSpeech")
                 NavigationLink { VoicePickerView() } label: {
                     HStack { Text("Voice"); Spacer(); Text(model.selectedVoiceName).foregroundStyle(.secondary) }
-                }
+                }.simultaneousGesture(TapGesture().onEnded { model.navigationFeedback() })
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Speaking speed")
                     Slider(value: $model.preferences.speechRate, in: 0.20...0.65, step: 0.01)
@@ -70,6 +72,20 @@ struct SettingsView: View {
                     AudioRoutePicker().frame(width: 40, height: 32)
                 }
             } footer: { Text("Speech follows your selected iPhone audio output, including AirPods and Bluetooth headphones.") }
+            Section {
+                Toggle("Sound effects", isOn: $model.feedbackPreferences.sounds)
+                    .accessibilityIdentifier("effectsToggle")
+                Toggle("Navigation sounds", isOn: $model.feedbackPreferences.navigationSounds)
+                    .disabled(!model.feedbackPreferences.sounds)
+                HStack {
+                    Text("Effects volume")
+                    Slider(value: $model.feedbackPreferences.volume, in: 0...1, step: 0.05)
+                        .accessibilityLabel("Effects volume")
+                }.disabled(!model.feedbackPreferences.sounds)
+                Toggle("Haptic feedback", isOn: $model.feedbackPreferences.haptics)
+                Button("Preview celebration", action: model.previewCelebration)
+            } header: { Text("Feel & sound") }
+              footer: { Text("A soft chime celebrates passing your previous best. Navigation taps stay subtle. Effects have their own volume; speech keeps its separate controls.") }
             Section("Appearance") {
                 Picker("Appearance", selection: $model.preferences.appearance) {
                     ForEach(AppAppearance.allCases) { option in Text(option.title).tag(option) }
@@ -78,7 +94,8 @@ struct SettingsView: View {
             if let error = model.speechError { Section { Text(error).font(.callout).foregroundStyle(.secondary) } }
         }
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.accessibilityIdentifier("settingsDone") } }
+        .onAppear { model.navigationFeedback() }
+        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { model.navigationFeedback(); dismiss() }.accessibilityIdentifier("settingsDone") } }
     }
 }
 

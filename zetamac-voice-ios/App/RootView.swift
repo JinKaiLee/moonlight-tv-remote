@@ -8,7 +8,7 @@ struct RootView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if model.session == nil { SetupView(showingSettings: $showingSettings) }
+                if model.session == nil { HomeTabsView(showingSettings: $showingSettings) }
                 else if model.phase == .finished { ResultsView() }
                 else { GameView(showingSettings: $showingSettings) }
             }
@@ -22,12 +22,17 @@ struct RootView: View {
             .onChange(of: scenePhase) { _, next in if next != .active { model.pause() } }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if model.isUITesting {
+                    VStack(spacing: 0) {
                     Text("Speech requests: \(model.speechRequestCount)")
                         .font(.caption2).foregroundStyle(.secondary)
                         .accessibilityIdentifier("speechRequestCount")
+                    Text("Record celebrations: \(model.recordCelebrationCount)")
+                        .font(.caption2).accessibilityIdentifier("recordCelebrationCount")
+                    }
                 }
             }
         }
+        .id(model.session?.id)
     }
 }
 
@@ -98,7 +103,7 @@ struct SetupView: View {
                 .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             } footer: { Text("Every new question can be spoken automatically. Works offline.").multilineTextAlignment(.center).frame(maxWidth: .infinity) }
         }
-        .navigationTitle("Zetamac Voice")
+        .navigationTitle("Practice setup")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { showingSettings = true } label: { Image(systemName: "slider.horizontal.3") }
@@ -111,6 +116,7 @@ struct SetupView: View {
 struct GameView: View {
     @EnvironmentObject private var model: PracticeModel
     @Binding var showingSettings: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         ZStack {
             VStack(spacing: 18) {
@@ -118,6 +124,8 @@ struct GameView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("SCORE").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         Text(String(model.score)).font(.title2.monospacedDigit().weight(.semibold))
+                            .contentTransition(.numericText())
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.score)
                             .accessibilityIdentifier("scoreValue")
                     }
                     Spacer()
@@ -126,7 +134,17 @@ struct GameView: View {
                         .accessibilityLabel("Time remaining \(model.countdown)")
                         .accessibilityIdentifier("countdown")
                 }
+                ProgressView(value: Double(model.remainingSeconds), total: Double(model.session?.preferences.durationSeconds ?? 120))
+                    .tint(AppTheme.accent)
                 Spacer(minLength: 4)
+                if model.newRecord {
+                    Label("New personal best", systemImage: "trophy.fill")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.gold)
+                        .accessibilityIdentifier("newRecordBadge")
+                } else if let best = model.previousBest {
+                    Text("PERSONAL BEST  \(best)").font(.caption.weight(.semibold)).tracking(1).foregroundStyle(.secondary)
+                }
+                VStack(spacing: 12) {
                 Text(model.session?.question?.displayText ?? "")
                     .font(.system(size: 66, weight: .medium, design: .rounded))
                     .lineLimit(1).minimumScaleFactor(0.30).frame(maxWidth: .infinity)
@@ -139,6 +157,7 @@ struct GameView: View {
                     .frame(height: 64)
                     .padding(.vertical, 8)
                     .overlay(alignment: .bottom) { Rectangle().fill(Color.accentColor.opacity(0.45)).frame(width: 112, height: 2) }
+                }.padding(.vertical, 18).practiceCard()
                 Spacer(minLength: 4)
                 if let error = model.speechError { Text(error).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center) }
                 HStack(spacing: 14) {
@@ -172,6 +191,7 @@ struct GameView: View {
             }
         }
         .navigationTitle("Practice").navigationBarTitleDisplayMode(.inline).navigationBarBackButtonHidden()
+        .background(AppTheme.canvas)
         .toolbar {
             if model.phase == .running {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -241,17 +261,33 @@ private struct NumericAnswerField: UIViewRepresentable {
 struct ResultsView: View {
     @EnvironmentObject private var model: PracticeModel
     var body: some View {
-        VStack(spacing: 24) {
-            Spacer()
+        ScrollView {
+        VStack(spacing: 22) {
+            Image(systemName: model.newRecord ? "trophy.fill" : "checkmark.seal.fill")
+                .font(.system(size: 45)).foregroundStyle(model.newRecord ? AppTheme.gold : AppTheme.accent).padding(.top, 28)
             Text("Session complete").font(.title2.weight(.medium)).foregroundStyle(.secondary)
                 .accessibilityIdentifier("sessionComplete")
             Text(String(model.score)).font(.system(size: 96, weight: .semibold, design: .rounded).monospacedDigit())
                 .accessibilityIdentifier("finalScore")
             Text(model.score == 1 ? "correct answer" : "correct answers").foregroundStyle(.secondary)
-            Spacer()
+            if model.newRecord {
+                Text("A new personal best.").font(.system(.title2, design: .rounded).weight(.semibold)).foregroundStyle(AppTheme.gold)
+            } else { Text("One more session in the bank.").font(.headline) }
+            if let game = model.currentRecord {
+                HStack {
+                    Metric(value: String(format: "%.1f", game.answersPerMinute), title: "Answers / min")
+                    Metric(value: String(format: "%.0fs", game.elapsedSeconds), title: "Active time")
+                }.practiceCard()
+                NavigationLink { GameDetailView(game: game) } label: {
+                    Label("View saved session", systemImage: "clock.arrow.circlepath")
+                }.accessibilityIdentifier("savedSessionButton")
+                    .simultaneousGesture(TapGesture().onEnded { model.navigationFeedback() })
+            }
+            if let error = model.storageError { Text(error).font(.caption).foregroundStyle(.red) }
             Button("Practice again", action: model.start).buttonStyle(.borderedProminent).controlSize(.large)
                 .accessibilityIdentifier("practiceAgainButton")
             Button("Back to setup", action: model.returnToSetup).padding(.bottom, 25)
-        }.frame(maxWidth: .infinity).padding(24).navigationBarBackButtonHidden()
+        }.frame(maxWidth: .infinity).padding(24)
+        }.background(AppTheme.canvas).navigationBarBackButtonHidden()
     }
 }

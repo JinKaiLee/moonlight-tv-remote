@@ -6,7 +6,7 @@ final class ZetamacVoiceUITests: XCTestCase {
     private func launch(singleQuestion: Bool = true, duration: Int = 60, reset: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing"]
-        if reset { app.launchArguments.append("-reset-preferences") }
+        if reset { app.launchArguments += ["-reset-preferences", "-reset-history"] }
         if singleQuestion { app.launchArguments += ["-single-question", "-test-duration", String(duration)] }
         app.launch()
         return app
@@ -75,7 +75,7 @@ final class ZetamacVoiceUITests: XCTestCase {
         let switchedOff = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "0"), object: toggle)
         XCTAssertEqual(XCTWaiter.wait(for: [switchedOff], timeout: 5), .completed)
         let dark = app.segmentedControls["appearancePicker"].buttons["Dark"]
-        if !dark.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !dark.isHittable { app.swipeUp() }
         dark.tap()
         screenshot(app, "Settings-dark")
         app.buttons["settingsDone"].tap()
@@ -86,7 +86,49 @@ final class ZetamacVoiceUITests: XCTestCase {
         XCTAssertTrue(app.switches["settingsAutoSpeech"].waitForExistence(timeout: 4))
         XCTAssertEqual(app.switches["settingsAutoSpeech"].value as? String, "0")
         let selectedDark = app.segmentedControls["appearancePicker"].buttons["Dark"]
-        if !selectedDark.isHittable { app.swipeUp() }
+        for _ in 0..<3 where !selectedDark.isHittable { app.swipeUp() }
         XCTAssertTrue(selectedDark.isSelected)
+    }
+    func testSavedHistorySurvivesRelaunchAndRecordCelebratesOnlyOnce() throws {
+        let app = launch(duration: 600)
+        app.buttons["startButton"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.keyboards.keys["2"].tap()
+        expectLabel(app.staticTexts["scoreValue"], "1")
+        app.buttons["pauseButton"].tap()
+        app.buttons["End session"].tap()
+        XCTAssertTrue(app.staticTexts["sessionComplete"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["savedSessionButton"].exists)
+        app.terminate()
+        app.launchArguments = ["-ui-testing", "-single-question", "-test-duration", "600"]
+        app.launch()
+        app.tabBars.buttons["History"].tap()
+        let savedGame = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "historyGame-")).firstMatch
+        XCTAssertTrue(savedGame.waitForExistence(timeout: 5))
+        screenshot(app, "History-saved")
+        savedGame.tap()
+        if !app.staticTexts["1 + 1 = 2"].exists { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["1 + 1 = 2"].waitForExistence(timeout: 5))
+        screenshot(app, "Session-details")
+        let replay = app.buttons["Practice these settings"]
+        if !replay.isHittable { app.swipeUp() }
+        replay.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        app.keyboards.keys["2"].tap()
+        expectLabel(app.staticTexts["scoreValue"], "1")
+        XCTAssertFalse(app.staticTexts["newRecordBadge"].exists)
+        app.keyboards.keys["2"].tap()
+        expectLabel(app.staticTexts["scoreValue"], "2")
+        XCTAssertTrue(app.staticTexts["newRecordBadge"].exists)
+        expectLabel(app.staticTexts["recordCelebrationCount"], "Record celebrations: 1")
+        app.keyboards.keys["2"].tap()
+        expectLabel(app.staticTexts["scoreValue"], "3")
+        expectLabel(app.staticTexts["recordCelebrationCount"], "Record celebrations: 1")
+        screenshot(app, "New-personal-best")
+        app.buttons["pauseButton"].tap()
+        app.buttons["End session"].tap()
+        app.buttons["Back to setup"].tap()
+        app.tabBars.buttons["Progress"].tap()
+        screenshot(app, "Progress")
     }
 }

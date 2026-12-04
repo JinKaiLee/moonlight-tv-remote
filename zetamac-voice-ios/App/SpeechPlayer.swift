@@ -40,11 +40,9 @@ final class SpeechPlayer {
         synthesizer?.stopSpeaking(at: .immediate)
         do {
             if !sessionActive {
-                let audio = AVAudioSession.sharedInstance()
                 // Playback follows the selected speaker, AirPods, wired or Bluetooth output.
                 // No microphone, recording session, or forced speaker override is used.
-                try audio.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-                try audio.setActive(true)
+                try AppAudioSession.acquire("speech")
                 sessionActive = true
             }
             let utterance = AVSpeechUtterance(string: text)
@@ -63,7 +61,7 @@ final class SpeechPlayer {
     func stop() {
         synthesizer?.stopSpeaking(at: .immediate)
         if sessionActive {
-            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            AppAudioSession.release("speech")
             sessionActive = false
         }
     }
