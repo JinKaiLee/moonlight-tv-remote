@@ -79,7 +79,11 @@ struct SettingsView: View {
                         .accessibilityLabel("Speech volume")
                 }
                 Button { model.testVoice() } label: { Label("Try voice", systemImage: "speaker.wave.2") }
-            } header: { Text("Speech") } footer: { Text("Only the arithmetic question is read. The selected voice runs on your iPhone, including when you are offline.") }
+            } header: { Text("Speech") } footer: {
+                Text(model.openAIVoice == nil
+                     ? "Only the arithmetic question is read. This voice works offline."
+                     : "Only the arithmetic question is read. OpenAI voices use the speech server. An Apple voice takes over when the server is unavailable.")
+            }
             Section {
                 NavigationLink { OpenAITTSView() } label: {
                     Label("OpenAI Text to Speech", systemImage: "waveform")
@@ -198,16 +202,51 @@ private struct AppIconPickerView: View {
 private struct VoicePickerView: View {
     @EnvironmentObject private var model: PracticeModel
     @Environment(\.appTheme) private var theme
+    @State private var showOpenAIConnection = false
     var body: some View {
         List {
             Section {
                 ForEach(NaturalVoice.allCases) { voice in
-                    voiceRow(name: voice.title, detail: "English · Works offline", selected: model.naturalVoice == voice,
+                    voiceRow(name: voice.title, detail: "English · Works offline", selected: model.openAIVoice == nil && model.naturalVoice == voice,
                              identifier: "naturalVoice-\(voice.id)", select: { model.selectNaturalVoice(voice) },
                              preview: { model.previewNaturalVoice(voice) })
                 }
             } footer: {
                 Text("Tap a speaker to hear the same question in that voice.")
+            }
+            if let catalog = OpenAICatalog.bundled {
+                Section {
+                    Picker("OpenAI voice", selection: Binding(
+                        get: { model.openAIVoice ?? "" },
+                        set: { voice in
+                            if voice.isEmpty {
+                                model.clearOpenAIVoice()
+                            } else {
+                                model.selectOpenAIVoice(voice)
+                                showOpenAIConnection = OpenAISpeechConnection.load() == nil
+                            }
+                        }
+                    )) {
+                        Text("Off").tag("")
+                        ForEach(catalog.voices, id: \.self) { voice in Text(voice.capitalized).tag(voice) }
+                    }.pickerStyle(.menu).accessibilityIdentifier("practiceOpenAIVoice")
+                    if let voice = model.openAIVoice {
+                        Picker("Vibe", selection: $model.openAIPracticeVibe) {
+                            Text("Default").tag("")
+                            ForEach(catalog.vibes) { vibe in Text(vibe.name).tag(vibe.id) }
+                        }.pickerStyle(.menu)
+                        Button { model.previewOpenAIVoice(voice) } label: {
+                            Label("Preview \(voice.capitalized)", systemImage: "speaker.wave.2")
+                        }
+                    }
+                } header: {
+                    Text("OpenAI voices")
+                } footer: {
+                    Text("AI-generated voices read your practice questions. When selected, each question is sent to OpenAI through your speech server.")
+                }
+                if model.openAIVoice != nil {
+                    OpenAISpeechServerSection(expanded: $showOpenAIConnection)
+                }
             }
             if let error = model.speechError { Text(error).foregroundStyle(.secondary) }
             if model.isUITesting {
@@ -240,7 +279,7 @@ private struct VoicePickerView: View {
         return "Standard English voice"
     }
     private func appleVoiceRow(name: String, detail: String, identifier: String) -> some View {
-        let selected = model.naturalVoice == nil && (model.selectedVoice?.id ?? "") == identifier
+        let selected = model.openAIVoice == nil && model.naturalVoice == nil && (model.selectedVoice?.id ?? "") == identifier
         return voiceRow(name: name, detail: detail, selected: selected, identifier: "appleVoice-\(identifier)",
                         select: { model.selectAppleVoice(identifier) }, preview: { model.testVoice(identifier: identifier) })
     }

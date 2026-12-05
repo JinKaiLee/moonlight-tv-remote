@@ -1,34 +1,13 @@
 import AVFoundation
-import Security
 import SwiftUI
 import UniformTypeIdentifiers
-
-private struct OpenAICatalog: Decodable {
-    struct Vibe: Decodable, Identifiable {
-        let id: String
-        let name: String
-        let input: String
-    }
-
-    let voices: [String]
-    let vibes: [Vibe]
-
-    static let bundled: Self? = {
-        guard let url = Bundle.main.url(forResource: "OpenAITTSCatalog", withExtension: "json"),
-              let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(Self.self, from: data)
-    }()
-}
 
 struct OpenAITTSView: View {
     @Environment(\.appTheme) private var theme
     @StateObject private var speech = OpenAITTSPlayback()
-    @AppStorage("zetamac.openAI.server") private var server = ""
     @AppStorage("zetamac.openAI.voice") private var voice = "marin"
     @AppStorage("zetamac.openAI.vibe") private var vibe = ""
     @State private var input = "Two plus nine."
-    @State private var editedServer = ""
-    @State private var token = ""
     @State private var showConnection = false
     @State private var exporting = false
 
@@ -80,25 +59,13 @@ struct OpenAITTSView: View {
                 } footer: {
                     Text("This voice is AI-generated. Text goes to OpenAI when you generate audio.")
                 }
-                Section {
-                    DisclosureGroup("Speech Server", isExpanded: $showConnection) {
-                        TextField("HTTPS server address", text: $editedServer)
-                            .keyboardType(.URL).textContentType(.URL)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("Server access token", text: $token)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                        Button("Save Connection", action: saveConnection)
-                    }
-                } footer: {
-                    Text("Enter the address and access token for your Zetamac speech server.")
-                }
+                OpenAISpeechServerSection(expanded: $showConnection)
             } else {
                 Text("The OpenAI voice catalog could not be loaded.")
             }
         }
         .scrollContentBackground(.hidden).background(theme.canvas)
         .navigationTitle("OpenAI Text to Speech").navigationBarTitleDisplayMode(.inline)
-        .onAppear { editedServer = server }
         .onDisappear { speech.cancel() }
         .fileExporter(isPresented: $exporting, document: speech.clip.map(SpeechFile.init(data:)),
                       contentType: .wav, defaultFilename: "Zetamac Speech") { result in
@@ -106,42 +73,59 @@ struct OpenAITTSView: View {
         }
     }
 
-    private func saveConnection() {
-        let address = editedServer.trimmingCharacters(in: .whitespacesAndNewlines)
-        let accessToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard OpenAITTSPlayback.speechEndpoint(address) != nil else {
-            speech.error = "Enter a valid HTTPS speech server address."
-            return
-        }
-        guard accessToken.count >= 24, !accessToken.hasPrefix("sk-") else {
-            speech.error = "Enter your speech server access token from ZETAMAC_TTS_TOKEN."
-            return
-        }
-        guard SpeechServerToken.save(accessToken) else {
-            speech.error = "Couldn't save the access token in Keychain."
-            return
-        }
-        server = address
-        speech.error = nil
-        token = ""
-        showConnection = false
-    }
-
     private func generate() {
-        #if DEBUG && targetEnvironment(simulator)
-        if ProcessInfo.processInfo.arguments.contains("-test-openai-tts"),
-           let endpoint = OpenAITTSPlayback.speechEndpoint("http://127.0.0.1:8787") {
-            speech.generate(input: input, voice: voice, vibe: vibe, endpoint: endpoint,
-                            token: "test-zetamac-tts-fixture-token")
-            return
-        }
-        #endif
-        guard let endpoint = OpenAITTSPlayback.speechEndpoint(server), let accessToken = SpeechServerToken.load() else {
+        guard let connection = OpenAISpeechConnection.load() else {
             showConnection = true
             speech.error = "Set up your speech server connection first."
             return
         }
-        speech.generate(input: input, voice: voice, vibe: vibe, endpoint: endpoint, token: accessToken)
+        speech.generate(.init(input: input, voice: voice, vibe: vibe), using: connection)
+    }
+}
+
+struct OpenAISpeechServerSection: View {
+    @AppStorage(OpenAISpeechConnection.addressKey) private var server = ""
+    @Binding var expanded: Bool
+    @State private var editedServer = ""
+    @State private var token = ""
+    @State private var error: String?
+
+    var body: some View {
+        Section {
+            DisclosureGroup("Speech Server", isExpanded: $expanded) {
+                TextField("HTTPS server address", text: $editedServer)
+                    .keyboardType(.URL).textContentType(.URL)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                SecureField("Server access token", text: $token)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                Button("Save Connection", action: saveConnection)
+                if let error { Text(error).foregroundStyle(.secondary) }
+            }
+        } footer: {
+            Text("Enter the address and access token for your Zetamac speech server.")
+        }
+        .onAppear { editedServer = server }
+    }
+
+    private func saveConnection() {
+        let address = editedServer.trimmingCharacters(in: .whitespacesAndNewlines)
+        let accessToken = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard OpenAISpeechConnection.speechEndpoint(address) != nil else {
+            error = "Enter a valid HTTPS speech server address."
+            return
+        }
+        guard accessToken.count >= 24, !accessToken.hasPrefix("sk-") else {
+            error = "Enter your speech server access token from ZETAMAC_TTS_TOKEN."
+            return
+        }
+        guard SpeechServerToken.save(accessToken) else {
+            error = "Couldn't save the access token in Keychain."
+            return
+        }
+        server = address
+        error = nil
+        token = ""
+        expanded = false
     }
 }
 
@@ -158,33 +142,6 @@ private struct SpeechFile: FileDocument {
     }
 }
 
-private enum SpeechServerToken {
-    private static let query: [String: Any] = [
-        kSecClass as String: kSecClassGenericPassword,
-        kSecAttrService as String: "app.zetamacvoice.practice.openai",
-        kSecAttrAccount as String: "speech-server-token",
-    ]
-
-    static func load() -> String? {
-        var request = query
-        request[kSecReturnData as String] = true
-        request[kSecMatchLimit as String] = kSecMatchLimitOne
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
-    }
-
-    static func save(_ token: String) -> Bool {
-        let fields: [String: Any] = [kSecValueData as String: Data(token.utf8)]
-        let status = SecItemUpdate(query as CFDictionary, fields as CFDictionary)
-        if status != errSecItemNotFound { return status == errSecSuccess }
-        var entry = query.merging(fields) { current, _ in current }
-        entry[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(entry as CFDictionary, nil) == errSecSuccess
-    }
-}
-
 @MainActor
 private final class OpenAITTSPlayback: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var clip: Data?
@@ -194,22 +151,7 @@ private final class OpenAITTSPlayback: NSObject, ObservableObject, AVAudioPlayer
 
     private var player: AVAudioPlayer?
     private var task: Task<Void, Never>?
-    private static let session = URLSession(configuration: .ephemeral, delegate: SpeechRedirectBlocker(), delegateQueue: nil)
-
-    private struct SpeechRequest: Encodable { let input: String; let voice: String; let vibe: String }
-    private struct ServerError: Decodable { let error: String }
-
-    static func speechEndpoint(_ address: String) -> URL? {
-        guard let parts = URLComponents(string: address), let host = parts.host, !host.isEmpty,
-              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil else { return nil }
-        #if DEBUG && targetEnvironment(simulator)
-        if parts.scheme == "http", host == "127.0.0.1" { return parts.url?.appendingPathComponent("speech") }
-        #endif
-        guard parts.scheme?.lowercased() == "https" else { return nil }
-        return parts.url?.appendingPathComponent("speech")
-    }
-
-    func generate(input: String, voice: String, vibe: String, endpoint: URL, token: String) {
+    func generate(_ request: OpenAISpeechRequest, using connection: OpenAISpeechConnection) {
         cancel()
         clip = nil
         error = nil
@@ -217,23 +159,12 @@ private final class OpenAITTSPlayback: NSObject, ObservableObject, AVAudioPlayer
         task = Task {
             defer { if !Task.isCancelled { isGenerating = false; task = nil } }
             do {
-                var request = URLRequest(url: endpoint, timeoutInterval: 65)
-                request.httpMethod = "POST"
-                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                request.httpBody = try JSONEncoder().encode(SpeechRequest(input: input, voice: voice, vibe: vibe))
-                let (data, response) = try await Self.session.data(for: request)
+                let data = try await OpenAISpeechClient.audio(for: request, using: connection)
                 try Task.checkCancellation()
-                guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-                    error = (try? JSONDecoder().decode(ServerError.self, from: data))?.error ?? "The speech server couldn't generate audio. Check the connection and try again."
-                    return
-                }
-                guard data.count <= 8 * 1024 * 1024, http.mimeType == "audio/wav" else {
-                    error = "The speech server returned an unsupported audio file."
-                    return
-                }
                 clip = data
                 play()
+            } catch let failure as OpenAISpeechClient.Failure {
+                if !Task.isCancelled { error = failure.error }
             } catch {
                 if !Task.isCancelled { self.error = "Couldn't reach the speech server. Check the address and internet connection." }
             }
@@ -273,12 +204,5 @@ private final class OpenAITTSPlayback: NSObject, ObservableObject, AVAudioPlayer
             guard let self, let current = self.player, ObjectIdentifier(current) == identifier else { return }
             self.stop()
         }
-    }
-}
-
-private final class SpeechRedirectBlocker: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
     }
 }

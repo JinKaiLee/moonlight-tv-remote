@@ -37,6 +37,10 @@ struct RootView: View {
                         .accessibilityIdentifier("speechRequestCount")
                     Text("Record celebrations: \(model.recordCelebrationCount)")
                         .font(.caption2).accessibilityIdentifier("recordCelebrationCount")
+                    if OpenAISpeechConnection.usesFixture {
+                        Text("OpenAI playbacks: \(model.openAIPlaybackCount)")
+                            .font(.caption2).accessibilityIdentifier("openAIPlaybackCount")
+                    }
                     }.opacity(0.01).allowsHitTesting(false)
                 }
             }

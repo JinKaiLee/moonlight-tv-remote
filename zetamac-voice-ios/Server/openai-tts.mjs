@@ -8,7 +8,7 @@ const speechURL = 'https://api.openai.com/v1/audio/speech';
 const maxBodyBytes = 12_288;
 const maxAudioBytes = 8 * 1024 * 1024;
 
-function speechRequest({ input, voice, vibe = '' } = {}) {
+function speechRequest({ input, voice, vibe = '', practice = false } = {}) {
     if (typeof input !== 'string' || !input.trim() || input.length > 1000) {
         throw new SpeechError(400, 'Enter between 1 and 1,000 characters.');
     }
@@ -19,12 +19,17 @@ function speechRequest({ input, voice, vibe = '' } = {}) {
     if (vibe !== '' && !preset) {
         throw new SpeechError(400, 'Choose a supported vibe.');
     }
+    if (typeof practice !== 'boolean') throw new SpeechError(400, 'The practice flag must be a boolean.');
+    const exactReading = 'Read the arithmetic question once in English. Read exactly the provided operands and operator. Do not solve the question, repeat words, add words, or say the answer.';
+    const instructions = practice
+        ? [preset?.instructions, exactReading].filter(Boolean).join('\n\n')
+        : preset?.instructions;
     return {
         model: 'gpt-4o-mini-tts',
         input: input.trim(),
         voice,
         response_format: 'wav',
-        ...(preset && { instructions: preset.instructions }),
+        ...(instructions && { instructions }),
     };
 }
 

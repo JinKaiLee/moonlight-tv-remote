@@ -68,6 +68,15 @@ if (process.argv.includes('--serve')) {
                 instructions: catalog.vibes.find(vibe => vibe.id === 'patient-teacher').instructions,
             },
         });
+        const practice = await post({ input: '1 plus 1', voice: 'marin', vibe: 'patient-teacher', practice: true });
+        assert.equal(practice.status, 200);
+        assert.deepEqual(Buffer.from(await practice.arrayBuffer()), sample);
+        const question = upstream.at(-1).body;
+        assert.equal(question.voice, 'marin');
+        assert.equal(question.input, '1 plus 1');
+        assert.ok(question.instructions.startsWith(catalog.vibes.find(vibe => vibe.id === 'patient-teacher').instructions));
+        assert.match(question.instructions, /Do not solve the question/);
+        assert.equal((await post({ input: '1 plus 1', voice: 'marin', practice: 'true' })).status, 400);
         const limited = await post({ input: 'upstream limit', voice: 'marin' });
         assert.equal(limited.status, 429);
         assert.doesNotMatch(await limited.text(), /private error|test-only-openai-key/);

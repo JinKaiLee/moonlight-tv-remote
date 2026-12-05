@@ -5,8 +5,15 @@ import Foundation
 final class SpeechPlayer {
     private var synthesizer: AVSpeechSynthesizer?
     private let naturalRenderer = NaturalSpeechRenderer()
-    private var naturalPlayback: AVAudioPlayer?
+    private var clipPlayback: AVAudioPlayer?
     private var speechTask: Task<Void, Never>?
+    private struct CloudQuestion: Equatable, Sendable {
+        let request: OpenAISpeechRequest
+        let connection: OpenAISpeechConnection
+    }
+    private var prefetched: (question: CloudQuestion, task: Task<Data, Error>)?
+    private var lastClip: (question: CloudQuestion, data: Data)?
+    private var cloudFailure: (connection: OpenAISpeechConnection, retryAfter: TimeInterval)?
     private var sessionActive = false
     private var observers: [NSObjectProtocol] = []
     private let silentTestMode: Bool
@@ -14,6 +21,7 @@ final class SpeechPlayer {
     var onError: ((String) -> Void)?
     var onInterruption: (() -> Void)?
     var onNaturalPlayback: (() -> Void)?
+    var onOpenAIPlayback: (() -> Void)?
 
     init(silentTestMode: Bool = false) {
         self.silentTestMode = silentTestMode
@@ -44,17 +52,15 @@ final class SpeechPlayer {
         onRequest?(text)
         guard !silentTestMode else { return }
         cancelSpeech()
+        prefetched?.task.cancel()
+        prefetched = nil
         if let natural {
             speechTask = Task { [weak self, naturalRenderer] in
                 do {
                     let data = try await naturalRenderer.render(text, voice: natural, rate: preferences.speechRate)
                     try Task.checkCancellation()
                     guard let self else { return }
-                    let player = try AVAudioPlayer(data: data)
-                    try self.activateSession()
-                    player.volume = Float(min(1, max(0, preferences.speechVolume)))
-                    guard player.play() else { throw PlaybackError.unavailable }
-                    self.naturalPlayback = player
+                    try self.playClip(data, volume: preferences.speechVolume)
                     self.onNaturalPlayback?()
                     if let upcoming {
                         _ = try? await naturalRenderer.render(upcoming, voice: natural, rate: preferences.speechRate)
@@ -67,6 +73,78 @@ final class SpeechPlayer {
             }
             return
         }
+        speakApple(text, voice: voice, preferences: preferences)
+    }
+
+    func speakOpenAI(_ request: OpenAISpeechRequest, upcoming: OpenAISpeechRequest?, connection: OpenAISpeechConnection,
+                     fallback: AVSpeechSynthesisVoice?, preferences: PracticePreferences, preview: Bool) {
+        onRequest?(request.input)
+        guard !silentTestMode else { return }
+        cancelSpeech()
+        let question = CloudQuestion(request: request, connection: connection)
+        let next = upcoming.map { CloudQuestion(request: $0, connection: connection) }
+        let ready = prefetched.flatMap { $0.question == question ? $0.task : nil }
+        if ready != nil {
+            prefetched = nil
+        } else if prefetched?.question != next {
+            prefetched?.task.cancel()
+            prefetched = nil
+        }
+        if !preview, let cloudFailure, cloudFailure.connection == connection,
+           ProcessInfo.processInfo.systemUptime < cloudFailure.retryAfter {
+            onError?("Using an Apple voice while OpenAI speech reconnects.")
+            speakApple(request.input, voice: fallback, preferences: preferences)
+            return
+        }
+        speechTask = Task { [weak self] in
+            do {
+                let data: Data
+                if let clip = self?.lastClip, clip.question == question {
+                    data = clip.data
+                } else if let ready {
+                    data = try await withTaskCancellationHandler(operation: { try await ready.value },
+                                                                 onCancel: { ready.cancel() })
+                } else {
+                    data = try await OpenAISpeechClient.audio(for: request, using: connection)
+                }
+                try Task.checkCancellation()
+                guard let self else { return }
+                let rate = 1 + (min(0.65, max(0.20, preferences.speechRate)) - 0.48) * 2
+                try self.playClip(data, volume: preferences.speechVolume, rate: rate)
+                self.lastClip = (question, data)
+                self.cloudFailure = nil
+                self.onOpenAIPlayback?()
+                if let next, next != question, self.prefetched == nil {
+                    self.prefetched = (next, Task(priority: .utility) {
+                        try await OpenAISpeechClient.audio(for: next.request, using: next.connection)
+                    })
+                }
+            } catch {
+                guard !Task.isCancelled, let self else { return }
+                self.stop()
+                self.cloudFailure = (connection, ProcessInfo.processInfo.systemUptime + 15)
+                if preview {
+                    self.onError?((error as? OpenAISpeechClient.Failure)?.error
+                                  ?? "Couldn't play the OpenAI voice. Check your speech server connection.")
+                } else {
+                    self.onError?("OpenAI speech is unavailable. Using an Apple voice.")
+                    self.speakApple(request.input, voice: fallback, preferences: preferences)
+                }
+            }
+        }
+    }
+
+    private func playClip(_ data: Data, volume: Double, rate: Double = 1) throws {
+        let player = try AVAudioPlayer(data: data)
+        try activateSession()
+        player.volume = Float(min(1, max(0, volume)))
+        player.enableRate = rate != 1
+        player.rate = Float(rate)
+        guard player.play() else { throw PlaybackError.unavailable }
+        clipPlayback = player
+    }
+
+    private func speakApple(_ text: String, voice: AVSpeechSynthesisVoice?, preferences: PracticePreferences) {
         if synthesizer == nil {
             synthesizer = AVSpeechSynthesizer()
             synthesizer?.usesApplicationAudioSession = true
@@ -97,13 +175,16 @@ final class SpeechPlayer {
     private func cancelSpeech() {
         speechTask?.cancel()
         speechTask = nil
-        naturalPlayback?.stop()
-        naturalPlayback = nil
+        clipPlayback?.stop()
+        clipPlayback = nil
         synthesizer?.stopSpeaking(at: .immediate)
     }
 
     func stop() {
         cancelSpeech()
+        prefetched?.task.cancel()
+        prefetched = nil
+        lastClip = nil
         if sessionActive {
             AppAudioSession.release("speech")
             sessionActive = false

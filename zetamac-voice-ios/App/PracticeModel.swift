@@ -11,6 +11,8 @@ final class PracticeModel: ObservableObject {
     @AppStorage("zetamac.input.v1") private var archivedInput = Data()
     @AppStorage("zetamac.theme.v1") private var archivedTheme = Data()
     @AppStorage("zetamac.natural-voice.v1") private var archivedNaturalVoice = NaturalVoice.voiceOne.rawValue
+    @AppStorage("zetamac.practice-openai-voice.v1") private var archivedOpenAIVoice = ""
+    @AppStorage("zetamac.practice-openai-vibe.v1") private var archivedOpenAIVibe = ""
     @Published var themePreferences = ThemePreferences() {
         didSet { if let data = try? JSONEncoder().encode(themePreferences) { archivedTheme = data } }
     }
@@ -35,10 +37,15 @@ final class PracticeModel: ObservableObject {
     @Published private(set) var remainingSeconds = 120
     @Published private(set) var speechRequestCount = 0
     @Published private(set) var naturalPlaybackCount = 0
+    @Published private(set) var openAIPlaybackCount = 0
     @Published var speechError: String?
     @Published var configurationError: String?
     @Published private(set) var voices: [InstalledVoice] = []
     @Published private(set) var naturalVoice: NaturalVoice? = .voiceOne
+    @Published private(set) var openAIVoice: String?
+    @Published var openAIPracticeVibe = "" {
+        didSet { archivedOpenAIVibe = openAIPracticeVibe }
+    }
     let isUITesting: Bool
     private let speech: SpeechPlayer
     private let feedback: FeedbackPlayer
@@ -52,7 +59,7 @@ final class PracticeModel: ObservableObject {
         let arguments = ProcessInfo.processInfo.arguments
         let testing = arguments.contains("-ui-testing")
         isUITesting = testing
-        speech = SpeechPlayer(silentTestMode: testing && !arguments.contains("-test-natural-voice"))
+        speech = SpeechPlayer(silentTestMode: testing && !arguments.contains("-test-natural-voice") && !OpenAISpeechConnection.usesFixture)
         feedback = FeedbackPlayer(silent: testing)
         let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ZetamacVoice", isDirectory: true)
@@ -67,6 +74,8 @@ final class PracticeModel: ObservableObject {
             archivedInput = Data()
             archivedTheme = Data()
             archivedNaturalVoice = NaturalVoice.voiceOne.rawValue
+            archivedOpenAIVoice = ""
+            archivedOpenAIVibe = ""
         }
         if let saved = try? JSONDecoder().decode(PracticePreferences.self, from: archivedPreferences) {
             preferences = saved
@@ -75,6 +84,12 @@ final class PracticeModel: ObservableObject {
         if let saved = try? JSONDecoder().decode(AnswerInputPreferences.self, from: archivedInput) { inputPreferences = saved }
         if let saved = try? JSONDecoder().decode(ThemePreferences.self, from: archivedTheme) { themePreferences = saved }
         naturalVoice = NaturalVoice(rawValue: archivedNaturalVoice)
+        if OpenAICatalog.bundled?.voices.contains(archivedOpenAIVoice) == true {
+            openAIVoice = archivedOpenAIVoice
+        }
+        if OpenAICatalog.bundled?.vibes.contains(where: { $0.id == archivedOpenAIVibe }) == true {
+            openAIPracticeVibe = archivedOpenAIVibe
+        }
         if testing && arguments.contains("-system-keypad") { inputPreferences.style = .system }
         if isUITesting && arguments.contains("-single-question") {
             var test = PracticePreferences()
@@ -88,9 +103,13 @@ final class PracticeModel: ObservableObject {
         }
         speech.onRequest = { [weak self] _ in self?.speechRequestCount += 1 }
         speech.onNaturalPlayback = { [weak self] in self?.naturalPlaybackCount += 1 }
+        speech.onOpenAIPlayback = { [weak self] in
+            self?.openAIPlaybackCount += 1
+            self?.speechError = nil
+        }
         speech.onError = { [weak self] message in self?.speechError = message }
         speech.onInterruption = { [weak self] in self?.pause() }
-        if naturalVoice != nil { speech.prepareNaturalVoice() }
+        if naturalVoice != nil, openAIVoice == nil { speech.prepareNaturalVoice() }
     }
     deinit { timer?.invalidate() }
 
@@ -100,10 +119,31 @@ final class PracticeModel: ObservableObject {
     var selectedVoice: InstalledVoice? {
         voices.first { $0.id == preferences.voiceIdentifier }
     }
-    var selectedVoiceName: String { naturalVoice?.title ?? selectedVoice?.name ?? "Apple Automatic" }
+    var selectedVoiceName: String {
+        if let openAIVoice { return "\(openAIVoice.capitalized) (OpenAI)" }
+        return naturalVoice?.title ?? selectedVoice?.name ?? "Apple Automatic"
+    }
+
+    func selectOpenAIVoice(_ voice: String) {
+        stopVoicePreview()
+        speechError = nil
+        openAIVoice = voice
+        archivedOpenAIVoice = voice
+    }
+
+    func clearOpenAIVoice() {
+        stopVoicePreview()
+        openAIVoice = nil
+        archivedOpenAIVoice = ""
+        speechError = nil
+        if naturalVoice != nil { speech.prepareNaturalVoice() }
+    }
 
     func selectNaturalVoice(_ voice: NaturalVoice) {
         stopVoicePreview()
+        openAIVoice = nil
+        archivedOpenAIVoice = ""
+        speechError = nil
         naturalVoice = voice
         archivedNaturalVoice = voice.rawValue
         speech.prepareNaturalVoice()
@@ -111,6 +151,9 @@ final class PracticeModel: ObservableObject {
 
     func selectAppleVoice(_ identifier: String) {
         stopVoicePreview()
+        openAIVoice = nil
+        archivedOpenAIVoice = ""
+        speechError = nil
         naturalVoice = nil
         archivedNaturalVoice = -1
         preferences.voiceIdentifier = identifier
@@ -242,8 +285,19 @@ final class PracticeModel: ObservableObject {
     }
     func testVoice(identifier: String? = nil) {
         speechError = nil
-        if identifier == nil, let naturalVoice { previewNaturalVoice(naturalVoice) }
+        if identifier == nil, let openAIVoice { previewOpenAIVoice(openAIVoice) }
+        else if identifier == nil, let naturalVoice { previewNaturalVoice(naturalVoice) }
         else { speakApple(Self.voiceSample, identifier: identifier ?? preferences.voiceIdentifier) }
+    }
+    func previewOpenAIVoice(_ voice: String) {
+        speechError = nil
+        stopVoicePreview()
+        guard let connection = OpenAISpeechConnection.load() else {
+            speechError = "Set up Speech Server to hear this OpenAI voice."
+            return
+        }
+        speech.speakOpenAI(openAIRequest(Self.voiceSample, voice: voice), upcoming: nil, connection: connection,
+                           fallback: nil, preferences: preferences, preview: true)
     }
     func previewNaturalVoice(_ voice: NaturalVoice) {
         speechError = nil
@@ -258,6 +312,20 @@ final class PracticeModel: ObservableObject {
     }
     private func speakCurrentQuestion() {
         guard var current = session, let question = current.question else { return }
+        if let openAIVoice {
+            guard let connection = OpenAISpeechConnection.load() else {
+                speechError = "Set up Speech Server in Voice settings. Using an Apple voice."
+                speakApple(question.spokenText, identifier: preferences.voiceIdentifier)
+                return
+            }
+            let upcoming = preferences.automaticSpeech ? (try? current.prepareNextQuestion(using: &random)) : nil
+            session = current
+            speech.speakOpenAI(openAIRequest(question.spokenText, voice: openAIVoice),
+                               upcoming: upcoming.map { openAIRequest($0.spokenText, voice: openAIVoice) },
+                               connection: connection, fallback: appleVoice(preferences.voiceIdentifier),
+                               preferences: preferences, preview: false)
+            return
+        }
         guard let naturalVoice else {
             speakApple(question.spokenText, identifier: preferences.voiceIdentifier)
             return
@@ -268,10 +336,15 @@ final class PracticeModel: ObservableObject {
                      natural: naturalVoice, upcoming: upcoming?.spokenText)
     }
     private func speakApple(_ text: String, identifier: String) {
+        speech.speak(text, voice: appleVoice(identifier), preferences: preferences)
+    }
+    private func appleVoice(_ identifier: String) -> AVSpeechSynthesisVoice? {
         let voice = identifier.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: identifier)
-        let choice = voice ?? automaticVoice.flatMap { AVSpeechSynthesisVoice(identifier: $0.id) }
+        return voice ?? automaticVoice.flatMap { AVSpeechSynthesisVoice(identifier: $0.id) }
             ?? AVSpeechSynthesisVoice(language: speechLanguage)
-        speech.speak(text, voice: choice, preferences: preferences)
+    }
+    private func openAIRequest(_ text: String, voice: String) -> OpenAISpeechRequest {
+        OpenAISpeechRequest(input: text, voice: voice, vibe: openAIPracticeVibe, practice: true)
     }
     private func startTimer() {
         timer?.invalidate()

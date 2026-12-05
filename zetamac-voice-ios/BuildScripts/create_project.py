@@ -13,7 +13,7 @@ objects = []
 def obj(key, fields): objects.append(f'\t\t{ref(key)} = {{ {fields} }};')
 def seq(values): return '(' + ', '.join(values) + (',' if values else '') + ')'
 
-app_sources = ['ZetamacVoiceApp.swift', 'PracticeModel.swift', 'SpeechPlayer.swift', 'NaturalSpeech.swift', 'RootView.swift', 'SettingsView.swift', 'FeedbackPlayer.swift', 'ProgressViews.swift', 'ComfortKeypad.swift', 'Themes.swift', 'OpenAITTSView.swift']
+app_sources = ['ZetamacVoiceApp.swift', 'PracticeModel.swift', 'SpeechPlayer.swift', 'NaturalSpeech.swift', 'RootView.swift', 'SettingsView.swift', 'FeedbackPlayer.swift', 'ProgressViews.swift', 'ComfortKeypad.swift', 'Themes.swift', 'OpenAITTSView.swift', 'OpenAISpeech.swift']
 for filename in app_sources:
     obj('file:'+filename, f'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {quote(filename)}; sourceTree = "<group>";')
     obj('build:'+filename, f'isa = PBXBuildFile; fileRef = {ref("file:"+filename)};')
@@ -52,8 +52,8 @@ common = {'CLANG_ENABLE_MODULES':'YES', 'IPHONEOS_DEPLOYMENT_TARGET':'17.0', 'SD
           'SWIFT_VERSION':'5.0', 'ENABLE_USER_SCRIPT_SANDBOXING':'YES', 'SWIFT_STRICT_CONCURRENCY':'targeted'}
 app = {'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon', 'CODE_SIGN_STYLE':'Automatic',
        'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES':'AppIconOcean AppIconViolet AppIconSunset AppIconMidnight',
-       'CURRENT_PROJECT_VERSION':'7', 'GENERATE_INFOPLIST_FILE':'NO', 'INFOPLIST_FILE':'App/Info.plist',
-       'LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks', 'MARKETING_VERSION':'1.5',
+       'CURRENT_PROJECT_VERSION':'8', 'GENERATE_INFOPLIST_FILE':'NO', 'INFOPLIST_FILE':'App/Info.plist',
+       'LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks', 'MARKETING_VERSION':'1.6',
        'PRODUCT_BUNDLE_IDENTIFIER':'app.zetamacvoice.practice', 'PRODUCT_NAME':'$(TARGET_NAME)',
        'SUPPORTED_PLATFORMS':'iphoneos iphonesimulator', 'SUPPORTS_MACCATALYST':'NO',
        'SWIFT_EMIT_LOC_STRINGS':'NO', 'TARGETED_DEVICE_FAMILY':'1'}

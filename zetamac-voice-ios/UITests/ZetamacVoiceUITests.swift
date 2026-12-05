@@ -90,6 +90,35 @@ final class ZetamacVoiceUITests: XCTestCase {
         screenshot(app, "OpenAI-text-to-speech")
     }
 
+    func testOpenAIVoiceReadsPracticeQuestions() {
+        let app = XCUIApplication()
+        let arguments = ["-ui-testing", "-test-openai-tts", "-system-keypad", "-single-question"]
+        app.launchArguments = arguments + ["-reset-preferences", "-reset-history"]
+        app.launch()
+        app.buttons["openSettingsButton"].tap()
+        app.buttons["voiceSettingsLink"].tap()
+        let voiceMenu = app.buttons["practiceOpenAIVoice"]
+        if !voiceMenu.isHittable { app.swipeUp() }
+        voiceMenu.tap()
+        let marin = app.buttons["Marin"]
+        XCTAssertTrue(marin.waitForExistence(timeout: 5))
+        marin.tap()
+        XCTAssertTrue(app.buttons["Preview Marin"].waitForExistence(timeout: 5))
+        screenshot(app, "OpenAI-practice-voice")
+
+        app.terminate()
+        app.launchArguments = arguments
+        app.launch()
+        app.buttons["startButton"].tap()
+        let playbacks = app.staticTexts["openAIPlaybackCount"]
+        expectLabel(playbacks, "OpenAI playbacks: 1", timeout: 10)
+        enterAnswer(app)
+        expectLabel(app.staticTexts["scoreValue"], "1")
+        expectLabel(playbacks, "OpenAI playbacks: 2", timeout: 10)
+        app.buttons["repeatButton"].tap()
+        expectLabel(playbacks, "OpenAI playbacks: 3", timeout: 10)
+    }
+
     func testThemeCustomizationIsSavedAndCanBeReset() {
         let app = launch(singleQuestion: false)
         func openThemes() {

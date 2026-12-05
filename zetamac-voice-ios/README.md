@@ -2,7 +2,9 @@
 
 ## OpenAI text to speech
 
-In the iPhone app, open **Settings → OpenAI Text to Speech**. Choose a voice and an optional vibe, enter up to 1,000 characters, then tap **Generate and Play**. **Replay** uses the audio already generated. **Save Audio** exports a WAV file through Files. The arithmetic drills use the existing on-device voices.
+For spoken practice questions, open **Settings → Speech → Voice → OpenAI voice**. Choose a voice and an optional vibe. With **Automatic speech** on, the app reads the first question and each new question. **Repeat** reads the current question, and the speaking speed and volume sliders apply to the OpenAI voice. The app prepares the next question's audio during practice. If the speech server is unavailable, the app reads the question with an Apple voice.
+
+For arbitrary text, open **Settings → OpenAI Text to Speech**. Choose a voice and an optional vibe, enter up to 1,000 characters, then tap **Generate and Play**. **Replay** uses the audio already generated. **Save Audio** exports a WAV file through Files. Both screens share the same speech server connection.
 
 The catalog includes all 13 built-in voices listed for the Speech API and all 29 presets from the [OpenAI.fm source library](https://github.com/openai/openai-fm/blob/main/src/lib/library.ts) (catalog source blob `82f8fc15659eeafbdd82776d85fe63a68ddbdc12`). Preset prompts and scripts are included under the accompanying MIT license. The server sends the selected prompt as `instructions` to `/v1/audio/speech` using `gpt-4o-mini-tts`. OpenAI lists January 6, 2027 as the shutdown date for that model. [OpenAI text-to-speech guide](https://developers.openai.com/api/docs/guides/text-to-speech)
 
@@ -37,7 +39,7 @@ Start a session, type each answer, and the next question appears and speaks imme
 
 Settings persist through AppStorage. Each operation has its own two whole-number ranges from 0 to 9,999. Subtraction reverses addition: choose the answer and subtrahend ranges. Division reverses multiplication: choose the quotient and nonzero divisor ranges. This keeps all answers nonnegative integers. Duration is adjustable from 1 to 3,600 seconds. English voices installed on the phone, speaking speed, speech volume, automatic speech, and system/light/dark appearance can be selected. Audio follows the system-selected output, including AirPods and Bluetooth headphones.
 
-Arithmetic practice runs locally. OpenAI speech generation is an optional feature that uses the speech server. The app uses no analytics, advertising, or microphone input. It does not load or wrap the Zetamac website. The included [KittenTTS Nano model](https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8) and [Sherpa-ONNX runtime](https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.3) generate the natural voices on the iPhone.
+Practice questions, scoring, and history run locally. When you select an OpenAI practice voice, the app sends the question text to OpenAI through the speech server. The app uses no analytics, advertising, or microphone input. It does not load or wrap the Zetamac website. The included [KittenTTS Nano model](https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8) and [Sherpa-ONNX runtime](https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.3) generate the natural voices on the iPhone.
 
 ## Project
 
