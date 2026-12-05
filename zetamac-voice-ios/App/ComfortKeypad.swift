@@ -8,7 +8,8 @@ struct ComfortablePracticeView: View {
             let placement = KeypadPlacement(width: geometry.size.width, height: geometry.size.height,
                                              elevation: model.inputPreferences.elevation)
             let flowHeight = model.questionFlow.height(compact: true)
-            let bottomGap = min(placement.bottomGap, max(0, geometry.size.height - placement.height - flowHeight - 126))
+            let availableGap = geometry.size.height - CGFloat(placement.height) - flowHeight - 126
+            let bottomGap = min(CGFloat(placement.bottomGap), max(0, availableGap))
             VStack(spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
