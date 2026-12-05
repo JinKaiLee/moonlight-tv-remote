@@ -42,9 +42,9 @@ final class SpeechPlayer {
     }
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
 
-    func prepareNaturalVoice() {
+    func prepareNaturalVoice(_ voice: NaturalVoice) {
         guard !silentTestMode else { return }
-        Task(priority: .utility) { [naturalRenderer] in try? await naturalRenderer.prepare() }
+        Task(priority: .utility) { [naturalRenderer] in try? await naturalRenderer.prepare(voice: voice) }
     }
 
     func speak(_ text: String, voice: AVSpeechSynthesisVoice?, preferences: PracticePreferences,
@@ -57,10 +57,10 @@ final class SpeechPlayer {
         if let natural {
             speechTask = Task { [weak self, naturalRenderer] in
                 do {
-                    let data = try await naturalRenderer.render(text, voice: natural, rate: preferences.speechRate)
+                    let clip = try await naturalRenderer.render(text, voice: natural, rate: preferences.speechRate)
                     try Task.checkCancellation()
                     guard let self else { return }
-                    try self.playClip(data, volume: preferences.speechVolume)
+                    try self.playClip(clip.data, volume: preferences.speechVolume, rate: clip.playbackRate)
                     self.onNaturalPlayback?()
                     if let upcoming {
                         _ = try? await naturalRenderer.render(upcoming, voice: natural, rate: preferences.speechRate)

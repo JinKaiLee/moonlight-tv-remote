@@ -210,12 +210,13 @@ private struct VoicePickerView: View {
         List {
             Section {
                 ForEach(NaturalVoice.allCases) { voice in
-                    voiceRow(name: voice.title, detail: "English · Works offline", selected: model.openAIVoice == nil && model.naturalVoice == voice,
+                    voiceRow(name: voice.title, detail: voice == .marinCalm ? "AI-generated · Works offline" : "English · Works offline",
+                             selected: model.openAIVoice == nil && model.naturalVoice == voice,
                              identifier: "naturalVoice-\(voice.id)", select: { model.selectNaturalVoice(voice) },
                              preview: { model.previewNaturalVoice(voice) })
                 }
             } footer: {
-                Text("Tap a speaker to hear the same question in that voice.")
+                Text("Tap a speaker to preview. Marin · Calm uses recorded numbers from 2 to 200 and switches to Natural 1 for questions outside its recordings.")
             }
             if let catalog = OpenAICatalog.bundled {
                 Section {

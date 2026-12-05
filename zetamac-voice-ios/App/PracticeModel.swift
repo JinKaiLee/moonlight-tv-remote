@@ -115,7 +115,7 @@ final class PracticeModel: ObservableObject {
         }
         speech.onError = { [weak self] message in self?.speechError = message }
         speech.onInterruption = { [weak self] in self?.pause() }
-        if naturalVoice != nil, openAIVoice == nil { speech.prepareNaturalVoice() }
+        if let naturalVoice, openAIVoice == nil { speech.prepareNaturalVoice(naturalVoice) }
     }
     deinit { timer?.invalidate() }
 
@@ -142,7 +142,7 @@ final class PracticeModel: ObservableObject {
         openAIVoice = nil
         archivedOpenAIVoice = ""
         speechError = nil
-        if naturalVoice != nil { speech.prepareNaturalVoice() }
+        if let naturalVoice { speech.prepareNaturalVoice(naturalVoice) }
     }
 
     func selectNaturalVoice(_ voice: NaturalVoice) {
@@ -152,7 +152,7 @@ final class PracticeModel: ObservableObject {
         speechError = nil
         naturalVoice = voice
         archivedNaturalVoice = voice.rawValue
-        speech.prepareNaturalVoice()
+        speech.prepareNaturalVoice(voice)
     }
 
     func selectAppleVoice(_ identifier: String) {
@@ -309,7 +309,8 @@ final class PracticeModel: ObservableObject {
     }
     func previewNaturalVoice(_ voice: NaturalVoice) {
         speechError = nil
-        speech.speak(Self.voiceSample, voice: nil, preferences: preferences, natural: voice)
+        let sample = voice == .marinCalm ? "2 plus 9" : Self.voiceSample
+        speech.speak(sample, voice: nil, preferences: preferences, natural: voice)
     }
     func stopVoicePreview() {
         if phase != .running { speech.stop() }
