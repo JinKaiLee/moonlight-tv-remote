@@ -64,8 +64,13 @@ for scope, settings in [('project', common), ('app', app), ('ui', ui)]:
     for config in ['Debug','Release']:
         values = dict(settings)
         values['SWIFT_OPTIMIZATION_LEVEL'] = '-Onone' if config == 'Debug' else '-O'
-        if config == 'Debug': values['ENABLE_TESTABILITY'] = 'YES'; values['DEBUG_INFORMATION_FORMAT'] = 'dwarf'
-        else: values['DEBUG_INFORMATION_FORMAT'] = 'dwarf-with-dsym'
+        if config == 'Debug':
+            values['ENABLE_TESTABILITY'] = 'YES'
+            values['DEBUG_INFORMATION_FORMAT'] = 'dwarf'
+            if scope == 'project':
+                values['SWIFT_ACTIVE_COMPILATION_CONDITIONS'] = '$(inherited) DEBUG'
+        else:
+            values['DEBUG_INFORMATION_FORMAT'] = 'dwarf-with-dsym'
         obj(scope+':'+config, f'isa = XCBuildConfiguration; buildSettings = {{ '+ ' '.join(f'{k} = {quote(v)};' for k,v in values.items()) + f' }}; name = {config};')
     obj('configs:'+scope, f'isa = XCConfigurationList; buildConfigurations = ({ref(scope+":Debug")}, {ref(scope+":Release")},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;')
 obj('project', f'isa = PBXProject; attributes = {{ BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 1600; TargetAttributes = {{ {ref("target:app")} = {{ CreatedOnToolsVersion = 16.0; }}; {ref("target:ui")} = {{ CreatedOnToolsVersion = 16.0; TestTargetID = {ref("target:app")}; }}; }}; }}; buildConfigurationList = {ref("configs:project")}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base,); mainGroup = {ref("group:root")}; packageReferences = ({ref("package:sherpa")},); productRefGroup = {ref("group:products")}; projectDirPath = ""; projectRoot = ""; targets = ({ref("target:app")}, {ref("target:ui")},);')

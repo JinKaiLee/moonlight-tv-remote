@@ -80,7 +80,11 @@ final class ZetamacVoiceUITests: XCTestCase {
         if !generate.isHittable { app.swipeUp() }
         generate.tap()
         let playback = app.buttons["openAITTSPlayback"]
-        XCTAssertTrue(playback.waitForExistence(timeout: 12))
+        guard playback.waitForExistence(timeout: 12) else {
+            let error = app.staticTexts["openAITTSError"]
+            XCTFail(error.exists ? error.label : "No playback controls appeared after generating audio.")
+            return
+        }
         expectLabel(playback, "Stop", timeout: 4)
         XCTAssertTrue(app.buttons["openAITTSSave"].exists)
         screenshot(app, "OpenAI-text-to-speech")

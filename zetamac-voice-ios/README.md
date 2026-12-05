@@ -31,13 +31,13 @@ Version 1.2 adds a raised circular answer keypad inspired by the iPhone passcode
 
 Version 1.1 adds automatic offline game history, session details with solved questions and timing, progress charts, matching-settings personal bests, a one-time high-score chime, soft navigation sounds, independent effects volume and haptic controls. Ended-early sessions are labeled. Existing speech and practice preferences remain compatible; history begins with sessions played in this update because version 1.0 did not store games. Install updates over the existing app to retain preferences and history.
 
-A native, offline iPhone arithmetic drill built with SwiftUI and AVSpeechSynthesizer. Requires iOS 17 or later, including iOS 26 and iPhone 14 Pro.
+A native iPhone arithmetic app built with SwiftUI. Timed practice works offline with its on-device voices. Requires iOS 17 or later, including iOS 26 and iPhone 14 Pro.
 
 Start a session, type each answer, and the next question appears and speaks immediately after a correct answer. Enter is not required, and the number keyboard stays focused. Repeat works even when automatic speech is off. Speech reads only the question. Pause suspends both the countdown and speech; leaving the app also pauses the session.
 
 Settings persist through AppStorage. Each operation has its own two whole-number ranges from 0 to 9,999. Subtraction reverses addition: choose the answer and subtrahend ranges. Division reverses multiplication: choose the quotient and nonzero divisor ranges. This keeps all answers nonnegative integers. Duration is adjustable from 1 to 3,600 seconds. English voices installed on the phone, speaking speed, speech volume, automatic speech, and system/light/dark appearance can be selected. Audio follows the system-selected output, including AirPods and Bluetooth headphones.
 
-The app runs locally with no server, analytics, advertising, or microphone input. It does not load or wrap the Zetamac website. The included [KittenTTS Nano model](https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8) and [Sherpa-ONNX runtime](https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.3) generate the natural voices on the iPhone.
+Arithmetic practice runs locally. OpenAI speech generation is an optional feature that uses the speech server. The app uses no analytics, advertising, or microphone input. It does not load or wrap the Zetamac website. The included [KittenTTS Nano model](https://huggingface.co/KittenML/kitten-tts-nano-0.8-int8) and [Sherpa-ONNX runtime](https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.3) generate the natural voices on the iPhone.
 
 ## Project
 

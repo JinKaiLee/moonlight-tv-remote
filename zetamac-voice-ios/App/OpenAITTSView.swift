@@ -73,7 +73,10 @@ struct OpenAITTSView: View {
                         Button("Save Audio") { exporting = true }
                             .accessibilityIdentifier("openAITTSSave")
                     }
-                    if let error = speech.error { Text(error).foregroundStyle(.secondary) }
+                    if let error = speech.error {
+                        Text(error).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("openAITTSError")
+                    }
                 } footer: {
                     Text("This voice is AI-generated. Text goes to OpenAI when you generate audio.")
                 }
