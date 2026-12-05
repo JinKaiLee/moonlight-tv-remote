@@ -109,7 +109,7 @@ final class SpeechPlayer {
                 }
                 try Task.checkCancellation()
                 guard let self else { return }
-                let rate = 1 + (min(0.65, max(0.20, preferences.speechRate)) - 0.48) * 2
+                let rate = max(0.5, 1 + (min(0.65, max(0.20, preferences.speechRate)) - 0.48) * 2)
                 try self.playClip(data, volume: preferences.speechVolume, rate: rate)
                 self.lastClip = (question, data)
                 self.cloudFailure = nil

@@ -160,11 +160,10 @@ struct GameView: View {
                     Text("PERSONAL BEST  \(best)").font(.caption.weight(.semibold)).tracking(1).foregroundStyle(.secondary)
                 }
                 VStack(spacing: 6) {
-                Text(model.session?.question?.displayText ?? "")
-                    .font(.system(size: 54, weight: .medium, design: .rounded))
-                    .lineLimit(1).minimumScaleFactor(0.30).frame(maxWidth: .infinity)
-                    .accessibilityLabel(model.session?.question?.spokenText ?? "")
-                    .accessibilityIdentifier("question")
+                if let session = model.session, let question = session.question {
+                    QuestionFlowView(current: question, next: session.preparedQuestion, index: session.score,
+                                     preferences: model.questionFlow)
+                }
                 NumericAnswerField(text: model.answer, active: model.phase == .running) { input in
                     model.updateAnswer(input)
                     return model.answer
@@ -173,7 +172,8 @@ struct GameView: View {
                     .padding(.vertical, 4)
                     .overlay(alignment: .bottom) { Rectangle().fill(Color.accentColor.opacity(0.45)).frame(width: 112, height: 2) }
                 }.padding(.vertical, 8).padding(.horizontal, 14)
-                    .background(theme.card, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                    .background(model.questionFlow.direction == .classic ? theme.card : .clear,
+                                in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 Spacer(minLength: 0)
                 if let error = model.speechError { Text(error).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center) }
                 HStack(spacing: 14) {

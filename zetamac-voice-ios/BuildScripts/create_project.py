@@ -13,7 +13,7 @@ objects = []
 def obj(key, fields): objects.append(f'\t\t{ref(key)} = {{ {fields} }};')
 def seq(values): return '(' + ', '.join(values) + (',' if values else '') + ')'
 
-app_sources = ['ZetamacVoiceApp.swift', 'PracticeModel.swift', 'SpeechPlayer.swift', 'NaturalSpeech.swift', 'RootView.swift', 'SettingsView.swift', 'FeedbackPlayer.swift', 'ProgressViews.swift', 'ComfortKeypad.swift', 'Themes.swift', 'OpenAITTSView.swift', 'OpenAISpeech.swift']
+app_sources = ['ZetamacVoiceApp.swift', 'PracticeModel.swift', 'SpeechPlayer.swift', 'NaturalSpeech.swift', 'RootView.swift', 'SettingsView.swift', 'FeedbackPlayer.swift', 'ProgressViews.swift', 'ComfortKeypad.swift', 'Themes.swift', 'OpenAITTSView.swift', 'OpenAISpeech.swift', 'QuestionFlow.swift']
 for filename in app_sources:
     obj('file:'+filename, f'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {quote(filename)}; sourceTree = "<group>";')
     obj('build:'+filename, f'isa = PBXBuildFile; fileRef = {ref("file:"+filename)};')

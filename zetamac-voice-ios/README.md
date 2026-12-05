@@ -1,5 +1,9 @@
 # Zetamac Voice
 
+## Question flow
+
+Practice previews the next question so you can start solving it before entering your current answer. After a correct answer, the preview moves into the active position and the answered card fades out. The answer keypad stays active during the transition. In **Settings → Appearance → Question flow**, choose the direction, tilt, perspective, and card color. **Classic** keeps the single-question layout.
+
 ## OpenAI text to speech
 
 For spoken practice questions, open **Settings → Speech → Voice → OpenAI voice**. Choose a voice and an optional vibe. With **Automatic speech** on, the app reads the first question and each new question. **Repeat** reads the current question, and the speaking speed and volume sliders apply to the OpenAI voice. The app prepares the next question's audio during practice. If the speech server is unavailable, the app reads the question with an Apple voice.

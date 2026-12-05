@@ -10,11 +10,15 @@ final class PracticeModel: ObservableObject {
     @AppStorage("zetamac.feedback.v1") private var archivedFeedback = Data()
     @AppStorage("zetamac.input.v1") private var archivedInput = Data()
     @AppStorage("zetamac.theme.v1") private var archivedTheme = Data()
+    @AppStorage("zetamac.question-flow.v1") private var archivedQuestionFlow = Data()
     @AppStorage("zetamac.natural-voice.v1") private var archivedNaturalVoice = NaturalVoice.voiceOne.rawValue
     @AppStorage("zetamac.practice-openai-voice.v1") private var archivedOpenAIVoice = ""
     @AppStorage("zetamac.practice-openai-vibe.v1") private var archivedOpenAIVibe = ""
     @Published var themePreferences = ThemePreferences() {
         didSet { if let data = try? JSONEncoder().encode(themePreferences) { archivedTheme = data } }
+    }
+    @Published var questionFlow = QuestionFlowPreferences() {
+        didSet { if let data = try? JSONEncoder().encode(questionFlow) { archivedQuestionFlow = data } }
     }
     @Published var inputPreferences = AnswerInputPreferences() {
         didSet { if let data = try? JSONEncoder().encode(inputPreferences) { archivedInput = data } }
@@ -73,6 +77,7 @@ final class PracticeModel: ObservableObject {
             archivedFeedback = Data()
             archivedInput = Data()
             archivedTheme = Data()
+            archivedQuestionFlow = Data()
             archivedNaturalVoice = NaturalVoice.voiceOne.rawValue
             archivedOpenAIVoice = ""
             archivedOpenAIVibe = ""
@@ -83,6 +88,7 @@ final class PracticeModel: ObservableObject {
         if let saved = try? JSONDecoder().decode(FeedbackPreferences.self, from: archivedFeedback) { feedbackPreferences = saved }
         if let saved = try? JSONDecoder().decode(AnswerInputPreferences.self, from: archivedInput) { inputPreferences = saved }
         if let saved = try? JSONDecoder().decode(ThemePreferences.self, from: archivedTheme) { themePreferences = saved }
+        if let saved = try? JSONDecoder().decode(QuestionFlowPreferences.self, from: archivedQuestionFlow) { questionFlow = saved }
         naturalVoice = NaturalVoice(rawValue: archivedNaturalVoice)
         if OpenAICatalog.bundled?.voices.contains(archivedOpenAIVoice) == true {
             openAIVoice = archivedOpenAIVoice
@@ -205,6 +211,7 @@ final class PracticeModel: ObservableObject {
         do {
             var next = try PracticeSession(preferences: preferences)
             try next.start(at: now, using: &random)
+            _ = try next.prepareNextQuestion(using: &random)
             speech.stop()
             answer = ""
             speechError = nil
@@ -227,6 +234,7 @@ final class PracticeModel: ObservableObject {
         guard var current = session else { return }
         do {
             let result = try current.submit(answer, at: now, using: &random)
+            if result == .advanced { _ = try current.prepareNextQuestion(using: &random) }
             session = current
             switch result {
             case .advanced:
@@ -311,15 +319,14 @@ final class PracticeModel: ObservableObject {
         speakCurrentQuestion()
     }
     private func speakCurrentQuestion() {
-        guard var current = session, let question = current.question else { return }
+        guard let current = session, let question = current.question else { return }
         if let openAIVoice {
             guard let connection = OpenAISpeechConnection.load() else {
                 speechError = "Set up Speech Server in Voice settings. Using an Apple voice."
                 speakApple(question.spokenText, identifier: preferences.voiceIdentifier)
                 return
             }
-            let upcoming = preferences.automaticSpeech ? (try? current.prepareNextQuestion(using: &random)) : nil
-            session = current
+            let upcoming = preferences.automaticSpeech ? current.preparedQuestion : nil
             speech.speakOpenAI(openAIRequest(question.spokenText, voice: openAIVoice),
                                upcoming: upcoming.map { openAIRequest($0.spokenText, voice: openAIVoice) },
                                connection: connection, fallback: appleVoice(preferences.voiceIdentifier),
@@ -330,10 +337,8 @@ final class PracticeModel: ObservableObject {
             speakApple(question.spokenText, identifier: preferences.voiceIdentifier)
             return
         }
-        let upcoming = try? current.prepareNextQuestion(using: &random)
-        session = current
         speech.speak(question.spokenText, voice: nil, preferences: preferences,
-                     natural: naturalVoice, upcoming: upcoming?.spokenText)
+                     natural: naturalVoice, upcoming: current.preparedQuestion?.spokenText)
     }
     private func speakApple(_ text: String, identifier: String) {
         speech.speak(text, voice: appleVoice(identifier), preferences: preferences)

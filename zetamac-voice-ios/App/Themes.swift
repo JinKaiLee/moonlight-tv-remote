@@ -46,6 +46,11 @@ struct AppTheme {
     var accent: Color { Color(uiColor: accentUI) }
     static let gold = Color(red: 0.80, green: 0.48, blue: 0.08)
 
+    static func adjustedAccent(rgb: UInt32) -> Color {
+        let color = UIColor(rgb: rgb)
+        return Color(uiColor: UIColor { color.readableAccent(inDarkMode: $0.userInterfaceStyle == .dark) })
+    }
+
     init(_ preferences: ThemePreferences = ThemePreferences()) {
         let baseAccent = UIColor(rgb: preferences.accentRGB)
         let background = UIColor(rgb: preferences.backgroundRGB)
@@ -163,7 +168,7 @@ struct ThemeSettingsView: View {
     }
 }
 
-private extension UIColor {
+extension UIColor {
     convenience init(rgb: UInt32) {
         self.init(red: CGFloat((rgb >> 16) & 255) / 255, green: CGFloat((rgb >> 8) & 255) / 255,
                   blue: CGFloat(rgb & 255) / 255, alpha: 1)
@@ -176,7 +181,7 @@ private extension UIColor {
         return (byte(red) << 16) | (byte(green) << 8) | byte(blue)
     }
 
-    func mixed(with other: UIColor, by amount: Double) -> UIColor {
+    fileprivate func mixed(with other: UIColor, by amount: Double) -> UIColor {
         guard let start = rgb, let end = other.rgb else { return self }
         func channel(_ shift: Int) -> CGFloat {
             let from = Double((start >> shift) & 255)
@@ -186,7 +191,7 @@ private extension UIColor {
         return UIColor(red: channel(16), green: channel(8), blue: channel(0), alpha: 1)
     }
 
-    func readableAccent(inDarkMode dark: Bool) -> UIColor {
+    fileprivate func readableAccent(inDarkMode dark: Bool) -> UIColor {
         // Keep even very light or dark custom accents readable on tinted surfaces.
         let target = dark ? 0.30 : 0.105
         let endpoint = dark ? UIColor.white : UIColor.black
@@ -204,7 +209,7 @@ private extension UIColor {
         return mixed(with: endpoint, by: high)
     }
 
-    var luminance: Double {
+    private var luminance: Double {
         guard let rgb else { return 0 }
         func linear(_ shift: Int) -> Double {
             let component = Double((rgb >> shift) & 255) / 255

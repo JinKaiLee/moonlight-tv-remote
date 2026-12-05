@@ -223,7 +223,7 @@ public struct PracticeSession: Sendable {
     private var lastAnswerElapsed: TimeInterval = 0
     private var deadline: TimeInterval?
     private var pausedRemaining: TimeInterval
-    private var preparedQuestion: ArithmeticQuestion?
+    public private(set) var preparedQuestion: ArithmeticQuestion?
 
     public init(preferences: PracticePreferences) throws {
         guard preferences.validationMessages.isEmpty else { throw PracticeError.invalidConfiguration }

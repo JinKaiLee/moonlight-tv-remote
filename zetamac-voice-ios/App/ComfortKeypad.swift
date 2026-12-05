@@ -7,6 +7,8 @@ struct ComfortablePracticeView: View {
         GeometryReader { geometry in
             let placement = KeypadPlacement(width: geometry.size.width, height: geometry.size.height,
                                              elevation: model.inputPreferences.elevation)
+            let flowHeight = model.questionFlow.height(compact: true)
+            let bottomGap = min(placement.bottomGap, max(0, geometry.size.height - placement.height - flowHeight - 126))
             VStack(spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -31,11 +33,10 @@ struct ComfortablePracticeView: View {
                             Text("PERSONAL BEST  \(best)").foregroundStyle(.secondary)
                         } else { Text(" ") }
                     }.font(.caption.weight(.semibold)).frame(height: 16)
-                    Text(model.session?.question?.displayText ?? "")
-                        .font(.system(size: 42, weight: .medium, design: .rounded))
-                        .lineLimit(1).minimumScaleFactor(0.3).frame(maxWidth: .infinity).frame(height: 50)
-                        .accessibilityLabel(model.session?.question?.spokenText ?? "")
-                        .accessibilityIdentifier("question")
+                    if let session = model.session, let question = session.question {
+                        QuestionFlowView(current: question, next: session.preparedQuestion, index: session.score,
+                                         preferences: model.questionFlow, compact: true)
+                    }
                     NumericAnswerField(text: model.answer, active: model.phase == .running,
                                        systemKeyboard: false, fontSize: 32) { input in
                         model.updateAnswer(input)
@@ -46,7 +47,7 @@ struct ComfortablePracticeView: View {
                 Spacer(minLength: 14)
                 CircularAnswerKeypad(diameter: placement.diameter, columnGap: placement.columnGap, rowGap: placement.rowGap)
                     .frame(width: placement.width, height: placement.height)
-                Color.clear.frame(height: placement.bottomGap)
+                Color.clear.frame(height: bottomGap)
             }.padding(.horizontal, 24)
                 .overlay(alignment: .bottom) {
                     VStack(spacing: 3) {

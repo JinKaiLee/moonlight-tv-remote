@@ -114,6 +114,9 @@ struct SettingsView: View {
                 NavigationLink { ThemeSettingsView() } label: {
                     LabeledContent("Themes", value: model.themePreferences.preset.title)
                 }.accessibilityIdentifier("themeSettingsLink")
+                NavigationLink { QuestionFlowSettingsView() } label: {
+                    LabeledContent("Question flow", value: model.questionFlow.direction.title)
+                }.accessibilityIdentifier("questionFlowSettingsLink")
                 NavigationLink { AppIconPickerView() } label: {
                     Text("App Icon")
                 }.accessibilityIdentifier("appIconSettingsLink")

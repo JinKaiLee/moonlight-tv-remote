@@ -119,6 +119,36 @@ final class ZetamacVoiceUITests: XCTestCase {
         expectLabel(playbacks, "OpenAI playbacks: 3", timeout: 10)
     }
 
+    func testQuestionFlowShowsTheExactNextQuestion() throws {
+        let app = launch(singleQuestion: false)
+        app.buttons["startButton"].tap()
+        let current = app.staticTexts["question"]
+        let next = app.staticTexts["nextQuestion"]
+        XCTAssertTrue(current.waitForExistence(timeout: 5))
+        XCTAssertTrue(next.exists)
+        let preview = next.label
+        XCTAssertTrue(preview.hasPrefix("Next: "))
+        screenshot(app, "Question-flow-top-to-bottom")
+
+        let words = current.label.split(separator: " ")
+        let left = try XCTUnwrap(words.first.flatMap { Int($0) })
+        let right = try XCTUnwrap(words.last.flatMap { Int($0) })
+        let answer: Int
+        switch words.dropFirst().dropLast().joined(separator: " ") {
+        case "plus": answer = left + right
+        case "minus": answer = left - right
+        case "times": answer = left * right
+        case "divided by": answer = left / right
+        default: XCTFail("Unexpected question: \(current.label)"); return
+        }
+        let field = app.textFields["answerField"]
+        field.tap()
+        field.typeText(String(answer))
+        expectLabel(app.staticTexts["scoreValue"], "1")
+        expectLabel(current, String(preview.dropFirst("Next: ".count)))
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+    }
+
     func testThemeCustomizationIsSavedAndCanBeReset() {
         let app = launch(singleQuestion: false)
         func openThemes() {
