@@ -13,7 +13,7 @@ objects = []
 def obj(key, fields): objects.append(f'\t\t{ref(key)} = {{ {fields} }};')
 def seq(values): return '(' + ', '.join(values) + (',' if values else '') + ')'
 
-app_sources = ['ZetamacVoiceApp.swift', 'PracticeModel.swift', 'SpeechPlayer.swift', 'NaturalSpeech.swift', 'RootView.swift', 'SettingsView.swift', 'FeedbackPlayer.swift', 'ProgressViews.swift', 'ComfortKeypad.swift', 'Themes.swift']
+app_sources = ['ZetamacVoiceApp.swift', 'PracticeModel.swift', 'SpeechPlayer.swift', 'NaturalSpeech.swift', 'RootView.swift', 'SettingsView.swift', 'FeedbackPlayer.swift', 'ProgressViews.swift', 'ComfortKeypad.swift', 'Themes.swift', 'OpenAITTSView.swift']
 for filename in app_sources:
     obj('file:'+filename, f'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = {quote(filename)}; sourceTree = "<group>";')
     obj('build:'+filename, f'isa = PBXBuildFile; fileRef = {ref("file:"+filename)};')
@@ -21,18 +21,21 @@ obj('file:Core', 'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; 
 obj('build:Core', f'isa = PBXBuildFile; fileRef = {ref("file:Core")};')
 obj('file:UI', 'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZetamacVoiceUITests.swift; sourceTree = "<group>";')
 obj('build:UI', f'isa = PBXBuildFile; fileRef = {ref("file:UI")};')
-for filename, kind in [('Assets.xcassets','folder.assetcatalog'), ('PrivacyInfo.xcprivacy','text.xml'), ('Info.plist','text.plist.xml'), ('VoiceModel','folder')]:
+app_resources = [('Assets.xcassets', 'folder.assetcatalog'), ('PrivacyInfo.xcprivacy', 'text.xml'),
+                 ('VoiceModel', 'folder'), ('OpenAITTSCatalog.json', 'text.json'),
+                 ('OpenAIFMPresets-LICENSE.txt', 'text')]
+for filename, kind in app_resources + [('Info.plist', 'text.plist.xml')]:
     obj('file:'+filename, f'isa = PBXFileReference; lastKnownFileType = {kind}; path = {quote(filename)}; sourceTree = "<group>";')
     if filename != 'Info.plist': obj('build:'+filename, f'isa = PBXBuildFile; fileRef = {ref("file:"+filename)};')
 obj('product:app', 'isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ZetamacVoice.app; sourceTree = BUILT_PRODUCTS_DIR;')
 obj('product:ui', 'isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = ZetamacVoiceUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR;')
-obj('group:app', f'isa = PBXGroup; children = {seq([ref("file:"+x) for x in app_sources+["Assets.xcassets","Info.plist","PrivacyInfo.xcprivacy","VoiceModel"]])}; path = App; sourceTree = "<group>";')
+obj('group:app', f'isa = PBXGroup; children = {seq([ref("file:"+x) for x in app_sources+["Info.plist"]+[name for name, _ in app_resources]])}; path = App; sourceTree = "<group>";')
 obj('group:core', f'isa = PBXGroup; children = ({ref("file:Core")},); path = Core; sourceTree = "<group>";')
 obj('group:ui', f'isa = PBXGroup; children = ({ref("file:UI")},); path = UITests; sourceTree = "<group>";')
 obj('group:products', f'isa = PBXGroup; children = ({ref("product:app")}, {ref("product:ui")},); name = Products; sourceTree = "<group>";')
 obj('group:root', f'isa = PBXGroup; children = ({ref("group:app")}, {ref("group:core")}, {ref("group:ui")}, {ref("group:products")},); sourceTree = "<group>";')
 obj('sources:app', f'isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = {seq([ref("build:"+x) for x in app_sources]+[ref("build:Core")])}; runOnlyForDeploymentPostprocessing = 0;')
-obj('resources:app', f'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = ({ref("build:Assets.xcassets")}, {ref("build:PrivacyInfo.xcprivacy")}, {ref("build:VoiceModel")},); runOnlyForDeploymentPostprocessing = 0;')
+obj('resources:app', f'isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = {seq([ref("build:"+name) for name, _ in app_resources])}; runOnlyForDeploymentPostprocessing = 0;')
 obj('package:sherpa', 'isa = XCRemoteSwiftPackageReference; repositoryURL = "https://github.com/k2-fsa/sherpa-onnx"; requirement = { kind = exactVersion; version = 2.0.3; };')
 obj('product:sherpa', f'isa = XCSwiftPackageProductDependency; package = {ref("package:sherpa")}; productName = "sherpa-onnx";')
 obj('build:sherpa', f'isa = PBXBuildFile; productRef = {ref("product:sherpa")};')
@@ -49,8 +52,8 @@ common = {'CLANG_ENABLE_MODULES':'YES', 'IPHONEOS_DEPLOYMENT_TARGET':'17.0', 'SD
           'SWIFT_VERSION':'5.0', 'ENABLE_USER_SCRIPT_SANDBOXING':'YES', 'SWIFT_STRICT_CONCURRENCY':'targeted'}
 app = {'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon', 'CODE_SIGN_STYLE':'Automatic',
        'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES':'AppIconOcean AppIconViolet AppIconSunset AppIconMidnight',
-       'CURRENT_PROJECT_VERSION':'6', 'GENERATE_INFOPLIST_FILE':'NO', 'INFOPLIST_FILE':'App/Info.plist',
-       'LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks', 'MARKETING_VERSION':'1.4.1',
+       'CURRENT_PROJECT_VERSION':'7', 'GENERATE_INFOPLIST_FILE':'NO', 'INFOPLIST_FILE':'App/Info.plist',
+       'LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks', 'MARKETING_VERSION':'1.5',
        'PRODUCT_BUNDLE_IDENTIFIER':'app.zetamacvoice.practice', 'PRODUCT_NAME':'$(TARGET_NAME)',
        'SUPPORTED_PLATFORMS':'iphoneos iphonesimulator', 'SUPPORTS_MACCATALYST':'NO',
        'SWIFT_EMIT_LOC_STRINGS':'NO', 'TARGETED_DEVICE_FAMILY':'1'}

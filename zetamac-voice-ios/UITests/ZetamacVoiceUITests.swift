@@ -64,6 +64,28 @@ final class ZetamacVoiceUITests: XCTestCase {
         screenshot(app, "App-icon-picker")
     }
 
+    func testOpenAITextToSpeechPlaysAudioFromServer() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-test-openai-tts", "-reset-preferences"]
+        app.launch()
+        app.buttons["openSettingsButton"].tap()
+        let link = app.buttons["openAITTSLink"]
+        for _ in 0..<4 where !link.isHittable { app.swipeUp() }
+        link.tap()
+        XCTAssertTrue(app.navigationBars["OpenAI Text to Speech"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textViews["openAITTSInput"].value as? String, "Two plus nine.")
+        XCTAssertTrue(app.buttons["openAITTSVoice"].exists)
+        XCTAssertTrue(app.buttons["openAITTSVibe"].exists)
+        let generate = app.buttons["openAITTSGenerate"]
+        if !generate.isHittable { app.swipeUp() }
+        generate.tap()
+        let playback = app.buttons["openAITTSPlayback"]
+        XCTAssertTrue(playback.waitForExistence(timeout: 12))
+        expectLabel(playback, "Stop", timeout: 4)
+        XCTAssertTrue(app.buttons["openAITTSSave"].exists)
+        screenshot(app, "OpenAI-text-to-speech")
+    }
+
     func testThemeCustomizationIsSavedAndCanBeReset() {
         let app = launch(singleQuestion: false)
         func openThemes() {

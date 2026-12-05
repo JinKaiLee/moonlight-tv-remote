@@ -81,6 +81,11 @@ struct SettingsView: View {
                 Button { model.testVoice() } label: { Label("Try voice", systemImage: "speaker.wave.2") }
             } header: { Text("Speech") } footer: { Text("Only the arithmetic question is read. The selected voice runs on your iPhone, including when you are offline.") }
             Section {
+                NavigationLink { OpenAITTSView() } label: {
+                    Label("OpenAI Text to Speech", systemImage: "waveform")
+                }.accessibilityIdentifier("openAITTSLink")
+            }
+            Section {
                 HStack {
                     Label("Audio output", systemImage: "headphones")
                     Spacer()

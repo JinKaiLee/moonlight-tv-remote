@@ -6,3 +6,5 @@ App/VoiceModel/
 *.xcuserstate
 xcuserdata/
 .DS_Store
+.env
+.env.*

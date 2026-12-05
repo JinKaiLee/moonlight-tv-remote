@@ -4,7 +4,7 @@ import base64,json,plistlib,re,zipfile
 
 root=Path(__file__).resolve().parent.parent
 excluded={'.git','.build','.derived','.swiftpm','dist','__pycache__','xcuserdata','VoiceModel'}
-paths=[p for p in root.rglob('*') if p.is_file() and not any(part in excluded for part in p.relative_to(root).parts)]
+paths=[p for p in root.rglob('*') if p.is_file() and not any(part in excluded or part == '.env' or part.startswith('.env.') for part in p.relative_to(root).parts)]
 for name in ['App/Info.plist','App/PrivacyInfo.xcprivacy']:
     plistlib.loads((root/name).read_bytes())
 entries=[]

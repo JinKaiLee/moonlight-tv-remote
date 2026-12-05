@@ -1,5 +1,28 @@
 # Zetamac Voice
 
+## OpenAI text to speech
+
+In the iPhone app, open **Settings → OpenAI Text to Speech**. Choose a voice and an optional vibe, enter up to 1,000 characters, then tap **Generate and Play**. **Replay** uses the audio already generated. **Save Audio** exports a WAV file through Files. The arithmetic drills use the existing on-device voices.
+
+The catalog includes all 13 built-in voices listed for the Speech API and all 29 presets from the [OpenAI.fm source library](https://github.com/openai/openai-fm/blob/main/src/lib/library.ts) (catalog source blob `82f8fc15659eeafbdd82776d85fe63a68ddbdc12`). Preset prompts and scripts are included under the accompanying MIT license. The server sends the selected prompt as `instructions` to `/v1/audio/speech` using `gpt-4o-mini-tts`. OpenAI lists January 6, 2027 as the shutdown date for that model. [OpenAI text-to-speech guide](https://developers.openai.com/api/docs/guides/text-to-speech)
+
+### Connect the app
+
+The server requires Node.js 22 or newer. Set the API key in the server environment. Use a separate random token for access from the iPhone. In PowerShell 7, run the following from the project folder.
+
+```powershell
+$env:OPENAI_API_KEY = Read-Host -MaskInput 'OpenAI API key'
+$env:ZETAMAC_TTS_TOKEN = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+Write-Host $env:ZETAMAC_TTS_TOKEN
+node Server/openai-tts.mjs
+```
+
+Route an HTTPS address reachable by the iPhone to the server at `127.0.0.1:8787` through an HTTPS reverse proxy. Enter the HTTPS address and the generated access token in **Speech Server → Save Connection**. The app saves the server token in Keychain. The OpenAI API key belongs in the server environment.
+
+### Download the sample library
+
+With `OPENAI_API_KEY` set, run `node Server/download-samples.mjs` in the project folder. It generates one WAV per voice and one per vibe under `dist/openai-tts-samples`, up to 42 API requests. A rerun skips existing clips. The voices run through the Speech API.
+
 Version 1.4 adds two built-in English voices using KittenTTS and Sherpa-ONNX. The app prepares the next question's speech during practice and keeps the Apple voices in the voice picker. Settings → Appearance → App Icon offers five Home Screen icons.
 
 Version 1.3 automatically prefers downloaded Premium and Enhanced English voices and lets you preview a sample from each voice before choosing it. Settings → Appearance → Themes adds four palettes with per-theme accent colors and background tint, a live preview, and a reset button. Voice and theme preferences are saved on the device.

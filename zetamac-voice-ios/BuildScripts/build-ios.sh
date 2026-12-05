@@ -34,6 +34,7 @@ bash BuildScripts/fetch-voice-model.sh
 xcodebuild -list -project ZetamacVoice.xcodeproj > "$output_dir/project-targets.txt"
 
 swift test 2>&1 | tee "$output_dir/CoreTests.log"
+node --test Server/openai-tts.test.mjs 2>&1 | tee "$output_dir/SpeechServerTests.log"
 
 simulator_json="$output_dir/simulator.json"
 python3 - "$simulator_json" <<'PY'
@@ -51,6 +52,16 @@ simulator_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[
 xcrun simctl boot "$simulator_id"
 xcrun simctl bootstatus "$simulator_id" -b
 derived="${RUNNER_TEMP:-$output_dir}/ZetamacVoice-DerivedData"
+
+node Server/openai-tts.test.mjs --serve > "$output_dir/SpeechFixture.log" 2>&1 &
+fixture_pid=$!
+trap 'kill "$fixture_pid" 2>/dev/null || true' EXIT
+for attempt in {1..20}; do
+    status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 -X POST http://127.0.0.1:8787/speech || true)
+    [ "$status" = 401 ] && break
+    sleep 0.25
+done
+[ "$status" = 401 ] || { cat "$output_dir/SpeechFixture.log"; exit 1; }
 
 set +e
 xcodebuild test \
@@ -100,6 +111,7 @@ icons = info['CFBundleIcons']['CFBundleAlternateIcons']
 assert set(icons) == {'AppIconOcean', 'AppIconViolet', 'AppIconSunset', 'AppIconMidnight'}
 for name in ('model.int8.onnx', 'voices.bin', 'tokens.txt', 'ArithmeticPronunciations.txt'):
     assert (app / 'VoiceModel' / name).stat().st_size > 0, name
+assert (app / 'OpenAITTSCatalog.json').stat().st_size > 0
 PY
 
 stage="$(mktemp -d "$output_dir/package.XXXXXX")"
@@ -114,8 +126,8 @@ excluded={'.build','.derived','.swiftpm','dist','.git','xcuserdata','__pycache__
 with zipfile.ZipFile(out/'ZetamacVoice-Source.zip','w',zipfile.ZIP_DEFLATED) as archive:
     for path in sorted(project.rglob('*')):
         relative=path.relative_to(project)
-        if path.is_file() and not any(x in excluded for x in relative.parts): archive.write(path,relative.as_posix())
-meta={'name':'Zetamac Voice','version':'1.4.1','build':'6','bundle_identifier':'app.zetamacvoice.practice',
+        if path.is_file() and not any(x in excluded or x == '.env' or x.startswith('.env.') for x in relative.parts): archive.write(path,relative.as_posix())
+meta={'name':'Zetamac Voice','version':'1.5','build':'7','bundle_identifier':'app.zetamacvoice.practice',
       'platform':'iPhoneOS','architecture':'arm64','minimum_ios':'17.0','signed':False,
       'xcode':subprocess.check_output(['xcodebuild','-version'],text=True).strip(),
       'ios_sdk':subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-version'],text=True).strip(),

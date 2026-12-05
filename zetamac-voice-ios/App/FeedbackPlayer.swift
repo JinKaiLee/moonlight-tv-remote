@@ -15,7 +15,7 @@ enum AppAudioSession {
     static func acquire(_ owner: String) throws {
         let next = owners.union([owner])
         let audio = AVAudioSession.sharedInstance()
-        if next.contains("speech") {
+        if next.contains("speech") || next.contains("openai-speech") {
             try audio.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
         } else {
             try audio.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
