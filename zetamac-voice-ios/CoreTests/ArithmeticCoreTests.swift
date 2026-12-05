@@ -39,6 +39,10 @@ final class ArithmeticCoreTests: XCTestCase {
         }
         XCTAssertEqual(KeypadPlacement(width: 393, height: 705, elevation: -100), low)
         XCTAssertEqual(KeypadPlacement(width: 393, height: 705, elevation: 100), high)
+        let flowLow = KeypadPlacement(width: 393, height: 705, elevation: 0.1, spaceAbove: 218)
+        let flowHigh = KeypadPlacement(width: 393, height: 705, elevation: 0.95, spaceAbove: 218)
+        XCTAssertGreaterThan(flowHigh.bottomGap, flowLow.bottomGap + 30)
+        XCTAssertGreaterThanOrEqual(705 - flowHigh.height - flowHigh.bottomGap, 218)
     }
     func testKeypadPreferencesRoundTripSeparatelyFromGameDifficulty() throws {
         var preferences = AnswerInputPreferences()

@@ -25,7 +25,7 @@ struct QuestionFlowPreferences: Codable, Equatable {
     func height(compact: Bool) -> CGFloat {
         switch direction {
         case .classic: return compact ? 50 : 65
-        case .down: return compact ? 100 : 124
+        case .down: return compact ? 94 : 124
         case .left, .right: return compact ? 62 : 76
         }
     }

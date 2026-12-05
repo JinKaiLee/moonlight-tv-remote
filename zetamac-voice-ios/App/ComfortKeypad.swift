@@ -5,11 +5,14 @@ struct ComfortablePracticeView: View {
     @EnvironmentObject private var model: PracticeModel
     var body: some View {
         GeometryReader { geometry in
+            let classic = model.questionFlow.direction == .classic
+            let showRecord = classic || model.previousBest != nil || model.newRecord
+            let spacingAboveKeys: CGFloat = classic ? 14 : 8
+            let questionHeight = model.questionFlow.height(compact: true)
+            // Score, progress bar, and answer field use 98 points including padding.
+            let spaceAbove = max(180, 98 + Double(questionHeight) + (showRecord ? 18 : 0) + Double(spacingAboveKeys))
             let placement = KeypadPlacement(width: geometry.size.width, height: geometry.size.height,
-                                             elevation: model.inputPreferences.elevation)
-            let flowHeight = model.questionFlow.height(compact: true)
-            let availableGap = geometry.size.height - CGFloat(placement.height) - flowHeight - 126
-            let bottomGap = min(CGFloat(placement.bottomGap), max(0, availableGap))
+                                             elevation: model.inputPreferences.elevation, spaceAbove: spaceAbove)
             VStack(spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -26,14 +29,16 @@ struct ComfortablePracticeView: View {
                 ProgressView(value: Double(model.remainingSeconds), total: Double(model.session?.preferences.durationSeconds ?? 120))
                     .tint(theme.accent).frame(height: 2).padding(.top, 2).padding(.bottom, 6)
                 VStack(spacing: 2) {
-                    Group {
-                        if model.newRecord {
-                            Label("New personal best", systemImage: "trophy.fill").foregroundStyle(AppTheme.gold)
-                                .accessibilityIdentifier("newRecordBadge")
-                        } else if let best = model.previousBest {
-                            Text("PERSONAL BEST  \(best)").foregroundStyle(.secondary)
-                        } else { Text(" ") }
-                    }.font(.caption.weight(.semibold)).frame(height: 16)
+                    if showRecord {
+                        Group {
+                            if model.newRecord {
+                                Label("New personal best", systemImage: "trophy.fill").foregroundStyle(AppTheme.gold)
+                                    .accessibilityIdentifier("newRecordBadge")
+                            } else if let best = model.previousBest {
+                                Text("PERSONAL BEST  \(best)").foregroundStyle(.secondary)
+                            } else { Text(" ") }
+                        }.font(.caption.weight(.semibold)).frame(height: 16)
+                    }
                     if let session = model.session, let question = session.question {
                         QuestionFlowView(current: question, next: session.preparedQuestion, index: session.score,
                                          preferences: model.questionFlow, compact: true)
@@ -45,10 +50,10 @@ struct ComfortablePracticeView: View {
                     }.frame(height: 40)
                         .overlay(alignment: .bottom) { Capsule().fill(theme.accent.opacity(0.5)).frame(width: 100, height: 2) }
                 }.padding(.vertical, 2)
-                Spacer(minLength: 14)
+                Spacer(minLength: spacingAboveKeys)
                 CircularAnswerKeypad(diameter: placement.diameter, columnGap: placement.columnGap, rowGap: placement.rowGap)
                     .frame(width: placement.width, height: placement.height)
-                Color.clear.frame(height: bottomGap)
+                Color.clear.frame(height: placement.bottomGap)
             }.padding(.horizontal, 24)
                 .overlay(alignment: .bottom) {
                     VStack(spacing: 3) {

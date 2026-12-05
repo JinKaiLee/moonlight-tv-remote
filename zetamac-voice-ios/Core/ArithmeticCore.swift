@@ -51,12 +51,12 @@ public struct KeypadPlacement: Equatable, Sendable {
     public let bottomGap: Double
     public var width: Double { diameter * 3 + columnGap * 2 }
     public var height: Double { diameter * 4 + rowGap * 3 }
-    public init(width: Double, height: Double, elevation: Double) {
+    public init(width: Double, height: Double, elevation: Double, spaceAbove: Double = 180) {
         diameter = min(76, max(44, (width - 100) / 3), max(44, (height - 320) / 4))
         columnGap = min(26, max(12, (width - 32 - diameter * 3) / 2))
         rowGap = diameter >= 68 ? 20 : 10
         let keypadHeight = diameter * 4 + rowGap * 3
-        let highest = max(0, height - 180 - keypadHeight)
+        let highest = max(0, height - spaceAbove - keypadHeight)
         let lowest = min(80, highest)
         let amount = elevation.isFinite ? min(1, max(0, elevation)) : 0.95
         bottomGap = lowest + (highest - lowest) * amount
