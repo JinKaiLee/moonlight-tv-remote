@@ -5,6 +5,7 @@ import SwiftUI
 
 @MainActor
 final class PracticeModel: ObservableObject {
+    private static let voiceSample = "Two plus nine"
     @AppStorage("zetamac.preferences.v1") private var archivedPreferences = Data()
     @AppStorage("zetamac.feedback.v1") private var archivedFeedback = Data()
     @AppStorage("zetamac.input.v1") private var archivedInput = Data()
@@ -242,11 +243,11 @@ final class PracticeModel: ObservableObject {
     func testVoice(identifier: String? = nil) {
         speechError = nil
         if identifier == nil, let naturalVoice { previewNaturalVoice(naturalVoice) }
-        else { speakApple("Eight plus six", identifier: identifier ?? preferences.voiceIdentifier) }
+        else { speakApple(Self.voiceSample, identifier: identifier ?? preferences.voiceIdentifier) }
     }
     func previewNaturalVoice(_ voice: NaturalVoice) {
         speechError = nil
-        speech.speak("Eight plus six", voice: nil, preferences: preferences, natural: voice)
+        speech.speak(Self.voiceSample, voice: nil, preferences: preferences, natural: voice)
     }
     func stopVoicePreview() {
         if phase != .running { speech.stop() }
