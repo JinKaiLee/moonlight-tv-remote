@@ -23,7 +23,8 @@ obj('file:UI', 'isa = PBXFileReference; lastKnownFileType = sourcecode.swift; pa
 obj('build:UI', f'isa = PBXBuildFile; fileRef = {ref("file:UI")};')
 app_resources = [('Assets.xcassets', 'folder.assetcatalog'), ('PrivacyInfo.xcprivacy', 'text.xml'),
                  ('VoiceModel', 'folder'), ('OpenAITTSCatalog.json', 'text.json'),
-                 ('OpenAIFMPresets-LICENSE.txt', 'text')]
+                 ('OpenAIFMPresets-LICENSE.txt', 'text'), ('MarinCalm.pcm', 'file'),
+                 ('MarinCalm.json', 'text.json')]
 for filename, kind in app_resources + [('Info.plist', 'text.plist.xml')]:
     obj('file:'+filename, f'isa = PBXFileReference; lastKnownFileType = {kind}; path = {quote(filename)}; sourceTree = "<group>";')
     if filename != 'Info.plist': obj('build:'+filename, f'isa = PBXBuildFile; fileRef = {ref("file:"+filename)};')
@@ -52,8 +53,8 @@ common = {'CLANG_ENABLE_MODULES':'YES', 'IPHONEOS_DEPLOYMENT_TARGET':'17.0', 'SD
           'SWIFT_VERSION':'5.0', 'ENABLE_USER_SCRIPT_SANDBOXING':'YES', 'SWIFT_STRICT_CONCURRENCY':'targeted'}
 app = {'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon', 'CODE_SIGN_STYLE':'Automatic',
        'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES':'AppIconOcean AppIconViolet AppIconSunset AppIconMidnight',
-       'CURRENT_PROJECT_VERSION':'8', 'GENERATE_INFOPLIST_FILE':'NO', 'INFOPLIST_FILE':'App/Info.plist',
-       'LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks', 'MARKETING_VERSION':'1.6',
+       'CURRENT_PROJECT_VERSION':'9', 'GENERATE_INFOPLIST_FILE':'NO', 'INFOPLIST_FILE':'App/Info.plist',
+       'LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks', 'MARKETING_VERSION':'1.7',
        'PRODUCT_BUNDLE_IDENTIFIER':'app.zetamacvoice.practice', 'PRODUCT_NAME':'$(TARGET_NAME)',
        'SUPPORTED_PLATFORMS':'iphoneos iphonesimulator', 'SUPPORTS_MACCATALYST':'NO',
        'SWIFT_EMIT_LOC_STRINGS':'NO', 'TARGETED_DEVICE_FAMILY':'1'}

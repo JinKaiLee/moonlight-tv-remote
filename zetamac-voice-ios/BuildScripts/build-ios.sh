@@ -104,7 +104,7 @@ platform="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$p
 if [ "$platform" != 'iPhoneOS' ]; then printf 'Not a physical iPhone build.\n' >&2; exit 1; fi
 python3 - "$product" <<'PY'
 from pathlib import Path
-import plistlib, sys
+import json, plistlib, sys
 app = Path(sys.argv[1])
 info = plistlib.loads((app / 'Info.plist').read_bytes())
 icons = info['CFBundleIcons']['CFBundleAlternateIcons']
@@ -112,6 +112,13 @@ assert set(icons) == {'AppIconOcean', 'AppIconViolet', 'AppIconSunset', 'AppIcon
 for name in ('model.int8.onnx', 'voices.bin', 'tokens.txt', 'ArithmeticPronunciations.txt'):
     assert (app / 'VoiceModel' / name).stat().st_size > 0, name
 assert (app / 'OpenAITTSCatalog.json').stat().st_size > 0
+clips = json.loads((app / 'MarinCalm.json').read_text())
+assert set(clips) == set(map(str, range(2, 201))) | {'plus', 'minus', 'times', 'divided by'}
+position = 0
+for clip in sorted(clips.values(), key=lambda clip: clip['start']):
+    assert clip['start'] == position and clip['length'] > 0 and clip['length'] % 2 == 0
+    position += clip['length']
+assert (app / 'MarinCalm.pcm').stat().st_size == position
 PY
 
 stage="$(mktemp -d "$output_dir/package.XXXXXX")"
@@ -127,7 +134,7 @@ with zipfile.ZipFile(out/'ZetamacVoice-Source.zip','w',zipfile.ZIP_DEFLATED) as 
     for path in sorted(project.rglob('*')):
         relative=path.relative_to(project)
         if path.is_file() and not any(x in excluded or x == '.env' or x.startswith('.env.') for x in relative.parts): archive.write(path,relative.as_posix())
-meta={'name':'Zetamac Voice','version':'1.6','build':'8','bundle_identifier':'app.zetamacvoice.practice',
+meta={'name':'Zetamac Voice','version':'1.7','build':'9','bundle_identifier':'app.zetamacvoice.practice',
       'platform':'iPhoneOS','architecture':'arm64','minimum_ios':'17.0','signed':False,
       'xcode':subprocess.check_output(['xcodebuild','-version'],text=True).strip(),
       'ios_sdk':subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-version'],text=True).strip(),

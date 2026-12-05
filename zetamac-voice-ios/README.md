@@ -6,6 +6,8 @@ Practice previews the next question so you can start solving it before entering 
 
 ## OpenAI text to speech
 
+For offline practice, select **Settings → Speech → Voice → Marin · Calm**. This AI-generated voice uses recordings of numbers 2–200 and all four operators, so it covers the default practice ranges. Questions outside those recordings use Natural 1.
+
 For spoken practice questions, open **Settings → Speech → Voice → OpenAI voice**. Choose a voice and an optional vibe. With **Automatic speech** on, the app reads the first question and each new question. **Repeat** reads the current question, and the speaking speed and volume sliders apply to the OpenAI voice. The app prepares the next question's audio during practice. If the speech server is unavailable, the app reads the question with an Apple voice.
 
 For arbitrary text, open **Settings → OpenAI Text to Speech**. Choose a voice and an optional vibe, enter up to 1,000 characters, then tap **Generate and Play**. **Replay** uses the audio already generated. **Save Audio** exports a WAV file through Files. Both screens share the same speech server connection.
