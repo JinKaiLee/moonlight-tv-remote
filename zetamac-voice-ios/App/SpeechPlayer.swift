@@ -20,7 +20,7 @@ final class SpeechPlayer {
     var onRequest: ((String) -> Void)?
     var onError: ((String) -> Void)?
     var onInterruption: (() -> Void)?
-    var onNaturalPlayback: (() -> Void)?
+    var onNaturalPlayback: ((Float) -> Void)?
     var onOpenAIPlayback: (() -> Void)?
 
     init(silentTestMode: Bool = false) {
@@ -57,13 +57,13 @@ final class SpeechPlayer {
         if let natural {
             speechTask = Task { [weak self, naturalRenderer] in
                 do {
-                    let clip = try await naturalRenderer.render(text, voice: natural, rate: preferences.speechRate)
+                    let clip = try await naturalRenderer.render(text, voice: natural)
                     try Task.checkCancellation()
                     guard let self else { return }
-                    try self.playClip(clip.data, volume: preferences.speechVolume, rate: clip.playbackRate)
-                    self.onNaturalPlayback?()
+                    let rate = try self.playClip(clip, volume: preferences.speechVolume, rate: preferences.clipPlaybackRate)
+                    self.onNaturalPlayback?(rate)
                     if let upcoming {
-                        _ = try? await naturalRenderer.render(upcoming, voice: natural, rate: preferences.speechRate)
+                        _ = try? await naturalRenderer.render(upcoming, voice: natural)
                     }
                 } catch {
                     guard !Task.isCancelled else { return }
@@ -109,8 +109,8 @@ final class SpeechPlayer {
                 }
                 try Task.checkCancellation()
                 guard let self else { return }
-                let rate = max(0.5, 1 + (min(0.65, max(0.20, preferences.speechRate)) - 0.48) * 2)
-                try self.playClip(data, volume: preferences.speechVolume, rate: rate)
+                let rate = Float(max(0.5, 1 + (min(0.65, max(0.20, preferences.speechRate)) - 0.48) * 2))
+                _ = try self.playClip(data, volume: preferences.speechVolume, rate: rate)
                 self.lastClip = (question, data)
                 self.cloudFailure = nil
                 self.onOpenAIPlayback?()
@@ -134,14 +134,16 @@ final class SpeechPlayer {
         }
     }
 
-    private func playClip(_ data: Data, volume: Double, rate: Double = 1) throws {
+    private func playClip(_ data: Data, volume: Double, rate: Float) throws -> Float {
         let player = try AVAudioPlayer(data: data)
         try activateSession()
         player.volume = Float(min(1, max(0, volume)))
-        player.enableRate = rate != 1
-        player.rate = Float(rate)
+        player.enableRate = true
+        guard player.prepareToPlay() else { throw PlaybackError.unavailable }
+        player.rate = rate
         guard player.play() else { throw PlaybackError.unavailable }
         clipPlayback = player
+        return player.rate
     }
 
     private func speakApple(_ text: String, voice: AVSpeechSynthesisVoice?, preferences: PracticePreferences) {

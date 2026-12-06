@@ -55,7 +55,6 @@ actor NaturalSpeechRenderer {
     private struct Request: Equatable {
         let text: String
         let voice: NaturalVoice
-        let speed: Float
     }
 
     private enum Failure: Error { case modelUnavailable, audioUnavailable }
@@ -91,19 +90,15 @@ actor NaturalSpeechRenderer {
         engine = loaded
     }
 
-    func render(_ text: String, voice: NaturalVoice, rate: Double) throws -> (data: Data, playbackRate: Double) {
+    func render(_ text: String, voice: NaturalVoice) throws -> Data {
         try Task.checkCancellation()
         if voice == .marinCalm {
             try? prepare(voice: voice)
-            if let data = recordings?.audio(for: text) {
-                let speed = 1 + (min(0.65, max(0.20, rate)) - 0.48) * 2
-                return (data, max(0.5, speed))
-            }
+            if let data = recordings?.audio(for: text) { return data }
         }
         let synthesisVoice = voice == .marinCalm ? NaturalVoice.voiceOne : voice
-        let speed = Float(1.13 * pow(2, 1.6 * (rate - 0.48)))
-        let request = Request(text: text, voice: synthesisVoice, speed: speed)
-        if let cached = recent.first(where: { $0.request == request }) { return (cached.audio, 1) }
+        let request = Request(text: text, voice: synthesisVoice)
+        if let cached = recent.first(where: { $0.request == request }) { return cached.audio }
         try prepare(voice: synthesisVoice)
         guard let engine else { throw Failure.modelUnavailable }
         let phrase = text.split(separator: " ").map { word in
@@ -111,7 +106,7 @@ actor NaturalSpeechRenderer {
         }.joined(separator: " ").replacingOccurrences(of: "-", with: " ")
         // Sherpa-ONNX 2.0.3 appends trailing punctuation again after the model's
         // end token, which can produce an extra spoken sound or number.
-        let audio = engine.generate(text: phrase, sid: synthesisVoice.rawValue, speed: speed)
+        let audio = engine.generate(text: phrase, sid: synthesisVoice.rawValue, speed: 1.13)
         guard audio.audio != nil, audio.sampleRate > 0, audio.n > 0 else { throw Failure.audioUnavailable }
         let samples = audio.samples
         guard let start = samples.firstIndex(where: { abs($0) > 0.006 }) else { throw Failure.audioUnavailable }
@@ -129,6 +124,6 @@ actor NaturalSpeechRenderer {
         let wave = waveAudio(pcm: pcm.withUnsafeBytes { Data($0) }, sampleRate: sampleRate)
         recent.insert((request, wave), at: 0)
         if recent.count > 3 { recent.removeLast() }
-        return (wave, 1)
+        return wave
     }
 }

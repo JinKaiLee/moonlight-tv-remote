@@ -149,6 +149,13 @@ public struct PracticePreferences: Codable, Equatable, Sendable {
     public var automaticSpeech = true
     public var voiceIdentifier = ""
     public var speechRate = 0.48
+    public var clipPlaybackRate: Float {
+        let rate = min(0.65, max(0.20, speechRate))
+        if rate < 0.48 {
+            return Float(0.65 + 0.35 * (rate - 0.20) / 0.28)
+        }
+        return Float(1 + 0.65 * (rate - 0.48) / 0.17)
+    }
     public var speechVolume = 1.0
     public var appearance = AppAppearance.system
     public var rules: [OperationRule] = [

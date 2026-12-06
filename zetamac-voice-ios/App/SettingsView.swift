@@ -68,9 +68,23 @@ struct SettingsView: View {
                     LabeledContent("Voice", value: model.selectedVoiceName)
                 }.accessibilityIdentifier("voiceSettingsLink")
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Speaking speed")
-                    Slider(value: $model.preferences.speechRate, in: 0.20...0.65, step: 0.01)
+                    HStack {
+                        Text("Speaking speed")
+                        if model.naturalVoice != nil && model.openAIVoice == nil {
+                            Spacer()
+                            Text("\(model.preferences.clipPlaybackRate, format: .number.precision(.fractionLength(2)))×")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("clipSpeedValue")
+                        }
+                    }
+                    Slider(value: $model.preferences.speechRate, in: 0.20...0.65, step: 0.01) { editing in
+                        if !editing, model.naturalVoice != nil, model.openAIVoice == nil {
+                            model.testVoice()
+                        }
+                    }
                         .accessibilityLabel("Speaking speed")
+                        .accessibilityIdentifier("speechRateSlider")
                     HStack { Text("Slow"); Spacer(); Text("Fast") }.font(.caption).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -79,6 +93,10 @@ struct SettingsView: View {
                         .accessibilityLabel("Speech volume")
                 }
                 Button { model.testVoice() } label: { Label("Try voice", systemImage: "speaker.wave.2") }
+                if model.isUITesting {
+                    Text(String(format: "%.2f", model.naturalPlaybackRate))
+                        .accessibilityIdentifier("naturalPlaybackRate")
+                }
             } header: { Text("Speech") } footer: {
                 Text(model.openAIVoice == nil
                      ? "Only the arithmetic question is read. This voice works offline."

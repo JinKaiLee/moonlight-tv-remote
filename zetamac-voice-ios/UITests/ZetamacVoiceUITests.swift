@@ -51,6 +51,34 @@ final class ZetamacVoiceUITests: XCTestCase {
         XCTAssertEqual(app.buttons["naturalVoice-3"].value as? String, "Selected")
     }
 
+    func testMarinPreviewUsesTheSelectedSpeakingSpeed() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-test-natural-voice", "-reset-preferences"]
+        app.launch()
+        app.buttons["openSettingsButton"].tap()
+        let voiceLink = app.buttons["voiceSettingsLink"]
+        for _ in 0..<4 where !voiceLink.isHittable { app.swipeUp() }
+        voiceLink.tap()
+        let marin = app.buttons["naturalVoice-100"]
+        XCTAssertTrue(marin.waitForExistence(timeout: 5))
+        marin.tap()
+        app.navigationBars["Voice"].buttons.firstMatch.tap()
+
+        let speed = app.sliders["speechRateSlider"]
+        for _ in 0..<4 where !speed.isHittable { app.swipeUp() }
+        let appliedRate = app.staticTexts["naturalPlaybackRate"]
+        let tryVoice = app.buttons["Try voice"]
+        for _ in 0..<4 where !tryVoice.isHittable { app.swipeUp() }
+        XCTAssertTrue(speed.isHittable)
+        speed.adjust(toNormalizedSliderPosition: 1)
+        tryVoice.tap()
+        expectLabel(appliedRate, "1.65", timeout: 15)
+
+        speed.adjust(toNormalizedSliderPosition: 0)
+        tryVoice.tap()
+        expectLabel(appliedRate, "0.65", timeout: 15)
+    }
+
     func testHomeScreenIconPickerShowsFiveChoices() {
         let app = launch(singleQuestion: false)
         app.buttons["openSettingsButton"].tap()

@@ -41,6 +41,7 @@ final class PracticeModel: ObservableObject {
     @Published private(set) var remainingSeconds = 120
     @Published private(set) var speechRequestCount = 0
     @Published private(set) var naturalPlaybackCount = 0
+    @Published private(set) var naturalPlaybackRate: Float = 1
     @Published private(set) var openAIPlaybackCount = 0
     @Published var speechError: String?
     @Published var configurationError: String?
@@ -108,7 +109,10 @@ final class PracticeModel: ObservableObject {
             preferences.rules = [.init(operation: .addition, firstMinimum: 6, firstMaximum: 6, secondMinimum: 6, secondMaximum: 6)]
         }
         speech.onRequest = { [weak self] _ in self?.speechRequestCount += 1 }
-        speech.onNaturalPlayback = { [weak self] in self?.naturalPlaybackCount += 1 }
+        speech.onNaturalPlayback = { [weak self] rate in
+            self?.naturalPlaybackRate = rate
+            self?.naturalPlaybackCount += 1
+        }
         speech.onOpenAIPlayback = { [weak self] in
             self?.openAIPlaybackCount += 1
             self?.speechError = nil

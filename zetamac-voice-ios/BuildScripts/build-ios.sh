@@ -134,7 +134,7 @@ with zipfile.ZipFile(out/'ZetamacVoice-Source.zip','w',zipfile.ZIP_DEFLATED) as 
     for path in sorted(project.rglob('*')):
         relative=path.relative_to(project)
         if path.is_file() and not any(x in excluded or x == '.env' or x.startswith('.env.') for x in relative.parts): archive.write(path,relative.as_posix())
-meta={'name':'Zetamac Voice','version':'1.7','build':'9','bundle_identifier':'app.zetamacvoice.practice',
+meta={'name':'Zetamac Voice','version':'1.7.1','build':'10','bundle_identifier':'app.zetamacvoice.practice',
       'platform':'iPhoneOS','architecture':'arm64','minimum_ios':'17.0','signed':False,
       'xcode':subprocess.check_output(['xcodebuild','-version'],text=True).strip(),
       'ios_sdk':subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-version'],text=True).strip(),
