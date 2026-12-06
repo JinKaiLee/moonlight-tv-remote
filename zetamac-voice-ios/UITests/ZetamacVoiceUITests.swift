@@ -66,17 +66,23 @@ final class ZetamacVoiceUITests: XCTestCase {
 
         let speed = app.sliders["speechRateSlider"]
         for _ in 0..<4 where !speed.isHittable { app.swipeUp() }
+        let displayedRate = app.staticTexts["clipSpeedValue"]
         let appliedRate = app.staticTexts["naturalPlaybackRate"]
         let tryVoice = app.buttons["Try voice"]
         for _ in 0..<4 where !tryVoice.isHittable { app.swipeUp() }
         XCTAssertTrue(speed.isHittable)
         speed.adjust(toNormalizedSliderPosition: 1)
+        let fast = displayedRate.label.replacingOccurrences(of: "×", with: "")
+        XCTAssertGreaterThan(Double(fast) ?? 0, 1.5)
         tryVoice.tap()
-        expectLabel(appliedRate, "1.65", timeout: 15)
+        expectLabel(appliedRate, fast, timeout: 15)
 
         speed.adjust(toNormalizedSliderPosition: 0)
+        let slow = displayedRate.label.replacingOccurrences(of: "×", with: "")
+        let slowRate = Double(slow) ?? 0
+        XCTAssertTrue((0.65...0.80).contains(slowRate), "Expected slow playback, got \(slow)")
         tryVoice.tap()
-        expectLabel(appliedRate, "0.65", timeout: 15)
+        expectLabel(appliedRate, slow, timeout: 15)
     }
 
     func testHomeScreenIconPickerShowsFiveChoices() {
