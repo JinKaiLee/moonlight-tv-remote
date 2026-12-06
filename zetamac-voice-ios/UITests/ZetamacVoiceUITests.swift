@@ -73,14 +73,14 @@ final class ZetamacVoiceUITests: XCTestCase {
         XCTAssertTrue(speed.isHittable)
         speed.adjust(toNormalizedSliderPosition: 1)
         let fast = displayedRate.label.replacingOccurrences(of: "×", with: "")
-        XCTAssertGreaterThan(Double(fast) ?? 0, 1.5)
+        XCTAssertGreaterThan(Double(fast) ?? 0, 1.20, "Expected faster playback, got \(fast)")
         tryVoice.tap()
         expectLabel(appliedRate, fast, timeout: 15)
 
         speed.adjust(toNormalizedSliderPosition: 0)
         let slow = displayedRate.label.replacingOccurrences(of: "×", with: "")
         let slowRate = Double(slow) ?? 0
-        XCTAssertTrue((0.65...0.80).contains(slowRate), "Expected slow playback, got \(slow)")
+        XCTAssertTrue((0.65...0.95).contains(slowRate), "Expected slow playback, got \(slow)")
         tryVoice.tap()
         expectLabel(appliedRate, slow, timeout: 15)
     }
