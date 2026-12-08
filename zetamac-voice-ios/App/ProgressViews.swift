@@ -16,14 +16,125 @@ struct Metric: View {
 struct HomeTabsView: View {
     @EnvironmentObject private var model: PracticeModel
     @Binding var showingSettings: Bool
-    @State private var selection = 0
+    @Binding var selection: Int
     var body: some View {
         TabView(selection: $selection) {
             NavigationStack { DashboardView(showingSettings: $showingSettings) }
                 .tabItem { Label("Practice", systemImage: "square.grid.2x2.fill") }.tag(0)
+            NavigationStack { AdaptivePracticeView() }
+                .tabItem { Label("Adaptive", systemImage: "scope") }.tag(3)
             NavigationStack { StatisticsView() }.tabItem { Label("Progress", systemImage: "chart.xyaxis.line") }.tag(1)
             NavigationStack { HistoryView() }.tabItem { Label("History", systemImage: "clock.arrow.circlepath") }.tag(2)
         }.onChange(of: selection) { _, _ in model.navigationFeedback() }
+    }
+}
+
+private struct AdaptivePracticeView: View {
+    @Environment(\.appTheme) private var theme
+    @EnvironmentObject private var model: PracticeModel
+    @AppStorage("zetamac.adaptive.operation") private var operation = MathOperation.addition
+    @AppStorage("zetamac.adaptive.duration") private var duration = 30
+    @AppStorage("zetamac.adaptive.goal") private var goal = 1.0
+
+    var body: some View {
+        let games = model.archive.recentGames(for: operation)
+        let facts = GameArchive.strugglingFacts(in: games, operation: operation, goal: goal)
+        let rule = model.preferences.rules.first { $0.operation == operation }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("Adaptive practice", systemImage: "scope")
+                        .font(.system(.largeTitle, design: .rounded).weight(.bold))
+                    Text("Missed questions return sooner. Slow answers also come back, with fresh questions in between.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 14) {
+                    OperationPicker(operation: $operation)
+                    if let rule { Text("Number ranges \(rule.summary)").font(.caption).foregroundStyle(.secondary) }
+                    Picker("Duration", selection: $duration) {
+                        Text("30 sec").tag(30); Text("1 min").tag(60); Text("2 min").tag(120)
+                    }.pickerStyle(.segmented)
+                    Picker("Goal per answer", selection: $goal) {
+                        Text("1.00 seconds").tag(1.0)
+                        Text("1.25 seconds").tag(1.25)
+                        Text("1.50 seconds").tag(1.5)
+                    }.accessibilityIdentifier("adaptiveGoal")
+                    Button {
+                        model.startAdaptive(operation: operation, duration: duration, goal: goal)
+                    } label: {
+                        Label("Start adaptive practice", systemImage: "arrow.right").frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                    }.buttonStyle(.borderedProminent).disabled(rule == nil || rule?.validationMessage != nil)
+                        .accessibilityIdentifier("startAdaptiveButton")
+                    if let error = rule?.validationMessage ?? model.configurationError {
+                        Text(error).font(.caption).foregroundStyle(.red)
+                    }
+                    Text("Use Skip when you’re stuck. The question will go back into review.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.practiceCard()
+                StrugglingFactsCard(facts: facts, detail: "From your last 12 sessions with \(operation.title.lowercased()).")
+            }.padding(22)
+        }.background(theme.canvas).navigationTitle("Adaptive").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct OperationPicker: View {
+    @Binding var operation: MathOperation
+    var body: some View {
+        Picker("Operation", selection: $operation) {
+            ForEach(MathOperation.allCases) { Text($0.title).tag($0) }
+        }
+    }
+}
+
+private struct StrugglingFactsCard: View {
+    @Environment(\.appTheme) private var theme
+    let facts: [QuestionPerformance]
+    let detail: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Questions to work on", systemImage: "target").font(.headline).foregroundStyle(theme.accent)
+            if facts.isEmpty {
+                Text("Missed questions and answers above your goal will appear here.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            } else {
+                ForEach(facts.prefix(6)) { fact in
+                    HStack {
+                        Text(fact.question.displayText).font(.headline.monospacedDigit())
+                        Spacer()
+                        VStack(alignment: .trailing, spacing: 3) {
+                            if let average = fact.averageSeconds {
+                                Text("\(secondsText(average)) avg · \(fact.solved) solved")
+                            }
+                            if fact.misses > 0 { Text("\(fact.misses) missed") }
+                        }.font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            Text(detail).font(.caption2).foregroundStyle(.secondary)
+        }.practiceCard().accessibilityIdentifier("strugglingFacts")
+    }
+}
+
+private func secondsText(_ seconds: Double) -> String { String(format: "%.2fs", seconds) }
+
+struct SpeedMetrics: View {
+    let summary: SpeedSummary
+    let goal: Double
+    private func percentage(_ count: Int, of total: Int) -> String {
+        total > 0 ? "\(Int((100 * Double(count) / Double(total)).rounded()))%" : "—"
+    }
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Metric(value: summary.average.map(secondsText) ?? "—", title: "Average")
+                Metric(value: summary.median.map(secondsText) ?? "—", title: "Typical (median)")
+            }
+            HStack {
+                Metric(value: percentage(summary.atGoal, of: summary.answers), title: "At or below \(secondsText(goal))")
+                Metric(value: percentage(summary.firstTry, of: summary.tracked), title: "Correct first try")
+            }
+        }
     }
 }
 
@@ -111,8 +222,10 @@ private struct ScorePoint: Identifiable {
 struct StatisticsView: View {
     @Environment(\.appTheme) private var theme
     @EnvironmentObject private var model: PracticeModel
+    @State private var operation = MathOperation.addition
+    @State private var adaptive = false
     private var matching: [GameRecord] {
-        model.archive.games.filter { $0.preferences.challengeKey == model.preferences.challengeKey }
+        model.archive.games.filter { !$0.isAdaptive && $0.preferences.challengeKey == model.preferences.challengeKey }
     }
     private var points: [ScorePoint] {
         matching.sorted { $0.date < $1.date }.suffix(12).enumerated().map {
@@ -122,10 +235,15 @@ struct StatisticsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Every session adds up.").font(.system(.largeTitle, design: .rounded).weight(.bold))
-                    Text("A clear view of the work you've put in.").foregroundStyle(.secondary)
-                }
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("Speed breakdown", systemImage: "stopwatch").font(.headline).foregroundStyle(theme.accent)
+                    OperationPicker(operation: $operation)
+                    Picker("Session type", selection: $adaptive) {
+                        Text("Classic").tag(false)
+                        Text("Adaptive").tag(true)
+                    }.pickerStyle(.segmented)
+                }.practiceCard()
+                OperationProgress(games: model.archive.recentGames(for: operation, adaptive: adaptive), operation: operation)
                 HStack {
                     Metric(value: String(model.archive.games.count), title: "Sessions")
                     Metric(value: String(model.archive.totalAnswers), title: "Solved")
@@ -174,6 +292,103 @@ struct StatisticsView: View {
     }
 }
 
+private struct OperationProgress: View {
+    @Environment(\.appTheme) private var theme
+    let games: [GameRecord]
+    let operation: MathOperation
+    private let goal = 1.0
+
+    var body: some View {
+        let solved = games.flatMap(\.questions).filter { $0.question.operation == operation }
+        let unsolved = games.flatMap { $0.unsolvedMisses ?? [] }.filter { $0.operation == operation }
+        let summary = SpeedSummary(questions: solved, unsolvedMisses: unsolved.count, goal: goal)
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                SpeedMetrics(summary: summary, goal: goal)
+                if let average = summary.average {
+                    Text(average <= goal ? "Your average is at or below one second."
+                         : "You’re \(secondsText(average - goal)) above your one-second goal.")
+                        .font(.subheadline.weight(.medium))
+                    speedChart
+                } else {
+                    Text("Solve a few \(operation.title.lowercased()) questions to see your speed here.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Text("\(summary.answers) solved across your last \(games.count) matching sessions. First-try accuracy uses questions with recorded attempts.")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }.practiceCard().accessibilityIdentifier("speedBreakdown")
+            if operation == .addition, !solved.isEmpty { AdditionBreakdown(questions: solved, goal: goal) }
+            StrugglingFactsCard(facts: GameArchive.strugglingFacts(in: games, operation: operation, goal: goal),
+                                detail: "Sorted by misses, then average time. Misses include skipped questions.")
+        }
+    }
+
+    private var speedChart: some View {
+        let speeds = games.reversed().compactMap { game in
+            SpeedSummary(questions: game.questions.filter { $0.question.operation == operation }, goal: goal).average
+        }
+        return Chart {
+            RuleMark(y: .value("Goal", goal)).lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                .foregroundStyle(.secondary)
+            ForEach(speeds.indices, id: \.self) { index in
+                LineMark(x: .value("Session", index + 1), y: .value("Seconds per answer", speeds[index]))
+                    .foregroundStyle(theme.accent)
+                PointMark(x: .value("Session", index + 1), y: .value("Seconds per answer", speeds[index]))
+                    .foregroundStyle(theme.accent)
+                    .accessibilityLabel("Session \(index + 1), \(secondsText(speeds[index])) average")
+            }
+        }.frame(height: 145).chartXAxis(.hidden)
+            .chartYScale(domain: 0...max(goal * 1.25, (speeds.max() ?? goal) * 1.1))
+            .accessibilityLabel("Average answer time by session, oldest to newest")
+    }
+}
+
+private struct AdditionBreakdown: View {
+    let questions: [SolvedQuestion]
+    let goal: Double
+
+    private enum Group: String, CaseIterable, Identifiable {
+        case single = "Single-digit operands"
+        case noCarry = "Larger numbers, no carry"
+        case carry = "Larger numbers, with carry"
+        var id: Self { self }
+
+        init(_ question: ArithmeticQuestion) {
+            var left = question.left, right = question.right
+            if left < 10, right < 10 { self = .single; return }
+            while left > 0 || right > 0 {
+                if left % 10 + right % 10 >= 10 { self = .carry; return }
+                left /= 10; right /= 10
+            }
+            self = .noCarry
+        }
+    }
+
+    var body: some View {
+        let groups = Dictionary(grouping: questions) { Group($0.question) }
+        let rows = Group.allCases.compactMap { group in
+            groups[group].map { (group: group, stats: SpeedSummary(questions: $0, goal: goal)) }
+        }
+        let slowest = rows.filter { $0.stats.answers >= 3 }.max { ($0.stats.average ?? 0) < ($1.stats.average ?? 0) }
+        VStack(alignment: .leading, spacing: 12) {
+            Text("What slows down your addition").font(.headline)
+            ForEach(rows.indices, id: \.self) { index in
+                let row = rows[index]
+                HStack {
+                    Text(row.group.rawValue).font(.subheadline)
+                    Spacer()
+                    if let average = row.stats.average { Text(secondsText(average)).monospacedDigit() }
+                    Text("(\(row.stats.answers))").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let slowest, (slowest.stats.average ?? 0) > goal {
+                Text("Start with \(slowest.group.rawValue.lowercased()). Review the slow and missed examples below in Adaptive, then check your one-second pace in Classic.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.practiceCard()
+    }
+}
+
 struct HistoryView: View {
     @Environment(\.appTheme) private var theme
     @EnvironmentObject private var model: PracticeModel
@@ -191,7 +406,8 @@ struct HistoryView: View {
                         Text(String(game.score)).font(.system(.title, design: .rounded).weight(.bold)).monospacedDigit()
                             .foregroundStyle(theme.accent).frame(minWidth: 44)
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(game.preferences.challengeTitle).font(.subheadline.weight(.semibold))
+                            Text(game.isAdaptive ? "Adaptive · \(game.preferences.challengeTitle)" : game.preferences.challengeTitle)
+                                .font(.subheadline.weight(.semibold))
                             Text(game.date, format: .dateTime.month(.abbreviated).day().hour().minute())
                                 .font(.caption).foregroundStyle(.secondary)
                             if !game.completed { Text("Ended early").font(.caption2).foregroundStyle(.secondary) }
@@ -225,6 +441,9 @@ struct GameDetailView: View {
                 Text(game.date, format: .dateTime.month().day().year().hour().minute()).foregroundStyle(.secondary)
                 if !game.completed { Label("This session was ended early", systemImage: "stop.circle").font(.footnote).foregroundStyle(.secondary) }
                 if let average = game.averageAnswerSeconds { Text(String(format: "Average time per solved question: %.2f sec", average)).font(.footnote) }
+                if let goal = game.adaptiveGoalSeconds {
+                    SpeedMetrics(summary: SpeedSummary(questions: game.questions, unsolvedMisses: game.unsolvedMisses?.count ?? 0, goal: goal), goal: goal)
+                }
             }
             Section("Practice settings") {
                 Text(game.preferences.challengeTitle)
@@ -240,10 +459,19 @@ struct GameDetailView: View {
                         Text("\(solved.question.displayText) = \(solved.question.answer)").monospacedDigit()
                             .accessibilityIdentifier("solvedQuestion-\(index)")
                         Spacer()
+                        if solved.firstTryCorrect == false { Text("Retried").font(.caption).foregroundStyle(.secondary) }
                         Text(String(format: "%.2fs", solved.seconds)).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 if game.questions.isEmpty { Text("No questions solved in this session.").foregroundStyle(.secondary) }
+            }
+            if let misses = game.unsolvedMisses, !misses.isEmpty {
+                Section("Missed or skipped") {
+                    ForEach(misses.indices, id: \.self) { index in
+                        let question = misses[index]
+                        Text("\(question.displayText) = \(question.answer)").monospacedDigit()
+                    }
+                }
             }
         }.scrollContentBackground(.hidden).background(theme.canvas)
             .navigationTitle("Session details").navigationBarTitleDisplayMode(.inline)

@@ -206,14 +206,34 @@ final class PracticeModel: ObservableObject {
     }
     func clearAnswer() { updateAnswer("") }
     func practiceAgain(_ game: GameRecord) {
+        if let goal = game.adaptiveGoalSeconds {
+            startSession(game.preferences, goal: goal)
+            return
+        }
         preferences.durationSeconds = game.preferences.durationSeconds
         preferences.rules = game.preferences.rules
         start()
     }
 
     func start() {
+        startSession(preferences)
+    }
+    func startAdaptive(operation: MathOperation, duration: Int, goal: Double) {
+        var selected = preferences
+        guard var rule = selected.rules.first(where: { $0.operation == operation }) else { return }
+        rule.enabled = true
+        selected.rules = [rule]
+        selected.durationSeconds = duration
+        startSession(selected, goal: goal)
+    }
+    private func startSession(_ settings: PracticePreferences, goal: Double? = nil) {
         do {
-            var next = try PracticeSession(preferences: preferences)
+            let review = goal.flatMap { target in
+                settings.rules.first(where: \.enabled).map { rule in
+                    GameArchive.strugglingFacts(in: archive.recentGames(for: rule.operation), operation: rule.operation, goal: target)
+                }
+            } ?? []
+            var next = try PracticeSession(preferences: settings, adaptiveGoalSeconds: goal, reviewFacts: review)
             try next.start(at: now, using: &random)
             _ = try next.prepareNextQuestion(using: &random)
             speech.stop()
@@ -221,13 +241,25 @@ final class PracticeModel: ObservableObject {
             speechError = nil
             configurationError = nil
             session = next
-            previousBest = archive.best(for: next.preferences)
+            previousBest = goal == nil ? archive.best(for: settings) : nil
             newRecord = false
-            remainingSeconds = preferences.durationSeconds
+            remainingSeconds = settings.durationSeconds
             navigationFeedback()
             startTimer()
             speakNewQuestion()
-        } catch { configurationError = preferences.validationMessages.first ?? "Check your practice settings." }
+        } catch { configurationError = settings.validationMessages.first ?? "Check your practice settings." }
+    }
+    func skipAdaptiveQuestion() {
+        guard var current = session else { return }
+        do {
+            let result = try current.skip(at: now, using: &random)
+            if result == .advanced { _ = try current.prepareNextQuestion(using: &random) }
+            session = current
+            if result == .advanced {
+                answer = ""
+                speakNewQuestion()
+            } else if result == .expired { finishAudioAndTimer() }
+        } catch { configurationError = "The practice settings are invalid. End this session and check the ranges." }
     }
     func updateAnswer(_ input: String) {
         guard phase == .running else { return }

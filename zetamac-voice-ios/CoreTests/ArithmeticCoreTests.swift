@@ -261,4 +261,68 @@ final class ArithmeticCoreTests: XCTestCase {
         XCTAssertThrowsError(try store.load())
         XCTAssertEqual(try Data(contentsOf: url), damaged)
     }
+
+    func testTypingPrefixAndRepeatedWrongEditsCountAsAtMostOneMiss() throws {
+        var prefs = PracticePreferences()
+        prefs.rules = [.init(operation: .addition, firstMinimum: 6, firstMaximum: 6, secondMinimum: 6, secondMaximum: 6)]
+        var random = SeededRandom()
+        var session = try PracticeSession(preferences: prefs)
+        try session.start(at: 0, using: &random)
+        _ = try session.submit("1", at: 0.2, using: &random)
+        _ = try session.submit("12", at: 0.8, using: &random)
+        for entry in ["1", "13", "1", "14", "", "12"] { _ = try session.submit(entry, at: 2, using: &random) }
+        session.finish(at: 3)
+        let game = GameRecord(session: session)
+        XCTAssertEqual(game.questions.map(\.firstTryCorrect), [true, false])
+        let facts = GameArchive.strugglingFacts(in: [game], operation: .addition, goal: 1)
+        XCTAssertEqual(facts.first?.misses, 1)
+        let speed = SpeedSummary(questions: game.questions, goal: 1)
+        XCTAssertEqual(speed.atGoal, 1)
+        XCTAssertEqual(speed.firstTry, 1)
+        XCTAssertEqual(speed.tracked, 2)
+    }
+
+    func testAdaptiveRevisitsMissesWithSpacingAndKeepsClassicScoresSeparate() throws {
+        var prefs = PracticePreferences()
+        prefs.rules = [.init(operation: .addition, firstMinimum: 2, firstMaximum: 100, secondMinimum: 2, secondMaximum: 100)]
+        var random = SeededRandom()
+        var session = try PracticeSession(preferences: prefs, adaptiveGoalSeconds: 1)
+        try session.start(at: 10, using: &random)
+        let missed = try XCTUnwrap(session.question)
+        let preview = try session.prepareNextQuestion(using: &random)
+        XCTAssertEqual(try session.skip(at: 10.4, using: &random), .advanced)
+        XCTAssertEqual(session.question, preview)
+        XCTAssertEqual(session.score, 0)
+        for index in 1...3 {
+            let question = try XCTUnwrap(session.question)
+            XCTAssertNotEqual(question, missed)
+            _ = try session.prepareNextQuestion(using: &random)
+            _ = try session.submit(String(question.answer), at: 10.4 + 0.5 * Double(index), using: &random)
+        }
+        XCTAssertEqual(session.question, missed)
+        session.finish(at: 12)
+        let game = GameRecord(session: session)
+        XCTAssertEqual(game.unsolvedMisses, [missed])
+        XCTAssertEqual(game.questions[0].seconds, 0.5, accuracy: 0.00001)
+        XCTAssertNil(GameArchive(games: [game]).best(for: prefs))
+        let ranked = GameArchive.strugglingFacts(in: [game], operation: .addition, goal: 1)
+        XCTAssertEqual(ranked.first?.question, missed)
+        var nextSession = try PracticeSession(preferences: prefs, adaptiveGoalSeconds: 1, reviewFacts: ranked)
+        try nextSession.start(at: 0, using: &random)
+        XCTAssertEqual(nextSession.question, missed)
+    }
+
+    func testOldHistoryDecodesWithoutInventingFirstTryAccuracy() throws {
+        let archive = GameArchive(games: [try game(score: 3)])
+        let oldData = try JSONEncoder().encode(archive)
+        let original = try XCTUnwrap(JSONSerialization.jsonObject(with: oldData) as? [String: Any])
+        var games = try XCTUnwrap(original["games"] as? [[String: Any]])
+        var answers = try XCTUnwrap(games[0]["questions"] as? [[String: Any]])
+        for index in answers.indices { answers[index].removeValue(forKey: "firstTryCorrect") }
+        games[0]["questions"] = answers
+        let restored = try JSONDecoder().decode(GameArchive.self, from: JSONSerialization.data(withJSONObject: ["games": games]))
+        XCTAssertEqual(restored.games.first?.score, 3)
+        XCTAssertEqual(SpeedSummary(questions: restored.games[0].questions, goal: 1).tracked, 0)
+        XCTAssertFalse(restored.games[0].isAdaptive)
+    }
 }

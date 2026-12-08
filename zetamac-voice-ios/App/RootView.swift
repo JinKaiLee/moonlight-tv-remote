@@ -6,9 +6,10 @@ struct RootView: View {
     @EnvironmentObject private var model: PracticeModel
     @Environment(\.scenePhase) private var scenePhase
     @State private var showingSettings = false
+    @State private var homeTab = 0
     var body: some View {
         Group {
-            if model.session == nil { HomeTabsView(showingSettings: $showingSettings) }
+            if model.session == nil { HomeTabsView(showingSettings: $showingSettings, selection: $homeTab) }
             else {
                 NavigationStack {
                     if model.phase == .finished { ResultsView() }
@@ -161,7 +162,7 @@ struct GameView: View {
                 }
                 VStack(spacing: 6) {
                 if let session = model.session, let question = session.question {
-                    QuestionFlowView(current: question, next: session.preparedQuestion, index: session.score,
+                    QuestionFlowView(current: question, next: session.preparedQuestion, index: session.questionIndex,
                                      preferences: model.questionFlow)
                 }
                 NumericAnswerField(text: model.answer, active: model.phase == .running) { input in
@@ -206,10 +207,18 @@ struct GameView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity).background(.regularMaterial)
             }
         }
-        .navigationTitle("Practice").navigationBarTitleDisplayMode(.inline).navigationBarBackButtonHidden()
+        .navigationTitle(model.session?.adaptiveGoalSeconds == nil ? "Practice" : "Adaptive")
+        .navigationBarTitleDisplayMode(.inline).navigationBarBackButtonHidden()
         .background(theme.canvas)
         .toolbar {
             if model.phase == .running {
+                if model.session?.adaptiveGoalSeconds != nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Skip", action: model.skipAdaptiveQuestion)
+                            .accessibilityHint("Bring this question back later")
+                            .accessibilityIdentifier("skipAdaptiveQuestion")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { model.pause() } label: { Image(systemName: "pause") }
                         .accessibilityLabel("Pause").accessibilityIdentifier("pauseButton")
@@ -302,6 +311,10 @@ struct ResultsView: View {
                     Metric(value: String(format: "%.1f", game.answersPerMinute), title: "Answers / min")
                     Metric(value: String(format: "%.0fs", game.elapsedSeconds), title: "Active time")
                 }.practiceCard()
+                if let goal = game.adaptiveGoalSeconds {
+                    let summary = SpeedSummary(questions: game.questions, unsolvedMisses: game.unsolvedMisses?.count ?? 0, goal: goal)
+                    SpeedMetrics(summary: summary, goal: goal).practiceCard()
+                }
                 NavigationLink { GameDetailView(game: game) } label: {
                     Label("View saved session", systemImage: "clock.arrow.circlepath")
                 }.accessibilityIdentifier("savedSessionButton")
@@ -311,7 +324,10 @@ struct ResultsView: View {
         }.background(theme.canvas).navigationBarBackButtonHidden()
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 12) {
-                Button("Practice again", action: model.start).buttonStyle(.borderedProminent).controlSize(.large)
+                Button("Practice again") {
+                    if let game = model.currentRecord, game.isAdaptive { model.practiceAgain(game) }
+                    else { model.start() }
+                }.buttonStyle(.borderedProminent).controlSize(.large)
                     .accessibilityIdentifier("practiceAgainButton")
                 Button("Back to setup", action: model.returnToSetup)
             }.frame(maxWidth: .infinity).padding(16).background(theme.canvas)

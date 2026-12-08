@@ -40,7 +40,7 @@ struct ComfortablePracticeView: View {
                         }.font(.caption.weight(.semibold)).frame(height: 16)
                     }
                     if let session = model.session, let question = session.question {
-                        QuestionFlowView(current: question, next: session.preparedQuestion, index: session.score,
+                        QuestionFlowView(current: question, next: session.preparedQuestion, index: session.questionIndex,
                                          preferences: model.questionFlow, compact: true)
                     }
                     NumericAnswerField(text: model.answer, active: model.phase == .running,

@@ -26,6 +26,31 @@ final class ZetamacVoiceUITests: XCTestCase {
         field.tap()
         field.typeText("2")
     }
+    func testAdaptivePracticeSavesSkippedFactsAndKeepsClassicAvailable() {
+        let app = launch(duration: 600)
+        XCTAssertTrue(app.buttons["startButton"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Adaptive"].tap()
+        let start = app.buttons["startAdaptiveButton"]
+        for _ in 0..<3 where !start.isHittable { app.swipeUp() }
+        XCTAssertTrue(start.isHittable)
+        screenshot(app, "Adaptive-setup")
+        start.tap()
+        let skip = app.buttons["skipAdaptiveQuestion"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 8))
+        skip.tap()
+        expectLabel(app.staticTexts["scoreValue"], "0")
+        enterAnswer(app)
+        expectLabel(app.staticTexts["scoreValue"], "1")
+        app.buttons["pauseButton"].tap()
+        app.buttons["End session"].tap()
+        XCTAssertTrue(app.staticTexts["sessionComplete"].waitForExistence(timeout: 5))
+        app.buttons["Back to setup"].tap()
+        XCTAssertTrue(app.buttons["startAdaptiveButton"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Progress"].tap()
+        XCTAssertTrue(app.staticTexts["Speed breakdown"].waitForExistence(timeout: 5))
+        app.tabBars.buttons["Practice"].tap()
+        XCTAssertTrue(app.buttons["startButton"].waitForExistence(timeout: 5))
+    }
     func testBundledVoicePlaysAndSelectionIsSaved() {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-test-natural-voice", "-reset-preferences"]
