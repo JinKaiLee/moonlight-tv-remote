@@ -125,17 +125,19 @@ stage="$(mktemp -d "$output_dir/package.XXXXXX")"
 mkdir "$stage/Payload"
 ditto "$product" "$stage/Payload/ZetamacVoice.app"
 ditto -c -k --keepParent "$stage/Payload" "$output_dir/ZetamacVoice-unsigned.ipa"
-python3 - "$project_dir" "$output_dir" <<'PY'
+python3 - "$project_dir" "$output_dir" "$product" <<'PY'
 from pathlib import Path
-import hashlib,json,os,subprocess,sys,zipfile
-project,out=map(Path,sys.argv[1:])
+import hashlib,json,os,plistlib,subprocess,sys,zipfile
+project,out,app=map(Path,sys.argv[1:])
+info=plistlib.loads((app/'Info.plist').read_bytes())
 excluded={'.build','.derived','.swiftpm','dist','.git','xcuserdata','__pycache__','VoiceModel','Package.resolved'}
 with zipfile.ZipFile(out/'ZetamacVoice-Source.zip','w',zipfile.ZIP_DEFLATED) as archive:
     for path in sorted(project.rglob('*')):
         relative=path.relative_to(project)
         if path.is_file() and not any(x in excluded or x == '.env' or x.startswith('.env.') for x in relative.parts): archive.write(path,relative.as_posix())
-meta={'name':'Zetamac Voice','version':'1.7.1','build':'10','bundle_identifier':'app.zetamacvoice.practice',
-      'platform':'iPhoneOS','architecture':'arm64','minimum_ios':'17.0','signed':False,
+meta={'name':'Zetamac Voice','version':info['CFBundleShortVersionString'],'build':info['CFBundleVersion'],
+      'bundle_identifier':info['CFBundleIdentifier'],'platform':info['CFBundleSupportedPlatforms'][0],
+      'architecture':'arm64','minimum_ios':info['MinimumOSVersion'],'signed':False,
       'xcode':subprocess.check_output(['xcodebuild','-version'],text=True).strip(),
       'ios_sdk':subprocess.check_output(['xcrun','--sdk','iphoneos','--show-sdk-version'],text=True).strip(),
       'simulator':json.loads((out/'simulator.json').read_text()),
