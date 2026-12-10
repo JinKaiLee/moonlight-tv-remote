@@ -2,7 +2,7 @@ name: Build Quick Sums on Intel Mac
 on:
   push:
     branches: [quick-sums-ios-test]
-    paths: [.github/workflows/build-quick-sums-intel.yml]
+    paths: [quick-sums-ios/**]
 permissions:
   contents: read
 jobs:
