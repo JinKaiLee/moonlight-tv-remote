@@ -135,6 +135,6 @@ plutil -lint "$bundle/Info.plist"
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 xcrun --sdk iphoneos swiftc -sdk "$sdk" -target arm64-apple-ios17.0 \
     -parse-as-library -O QuickSums.swift -o "$bundle/QuickSums"
-xcrun lipo -verify_arch arm64 "$bundle/QuickSums"
+xcrun lipo "$bundle/QuickSums" -verify_arch arm64
 (cd "$work" && zip -qr QuickSums-unsigned.ipa Payload)
 mv "$work/QuickSums-unsigned.ipa" .
