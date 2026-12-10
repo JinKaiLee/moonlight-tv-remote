@@ -1,0 +1,23 @@
+name: Build Quick Sums for iPhone
+on:
+  push:
+    branches: [quick-sums-ios-test]
+    paths: [quick-sums-ios/**]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          persist-credentials: false
+      - name: Build iPhone IPA
+        run: bash quick-sums-ios/build-ios.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: QuickSums
+          path: quick-sums-ios/QuickSums-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 2
