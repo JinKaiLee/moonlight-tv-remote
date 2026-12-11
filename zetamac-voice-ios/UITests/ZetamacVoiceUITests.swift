@@ -32,7 +32,8 @@ final class ZetamacVoiceUITests: XCTestCase {
         app.buttons["startButton"].tap()
         let field = app.textFields["answerField"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.typeText("22")
+        field.typeText("2")
+        field.typeText("2")
         expectLabel(app.staticTexts["answerStreakValue"], "Streak 2")
         app.buttons["pauseButton"].tap()
         app.buttons["End session"].tap()
@@ -54,6 +55,10 @@ final class ZetamacVoiceUITests: XCTestCase {
     func testAdaptiveFocusQuestionCanBeAddedAndDrilledOnItsOwn() {
         let app = launch(duration: 60)
         app.tabBars.buttons["Adaptive"].tap()
+        let order = app.segmentedControls["adaptiveQuestionOrder"]
+        XCTAssertTrue(order.buttons["Shuffle"].isSelected)
+        order.buttons["In Order"].tap()
+        XCTAssertTrue(order.buttons["In Order"].isSelected)
         app.buttons["roundDurationButton"].tap()
         app.segmentedControls["durationControlStyle"].buttons["Exact"].tap()
         let duration = app.textFields["durationField"]

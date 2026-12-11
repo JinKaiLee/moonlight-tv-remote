@@ -9,6 +9,7 @@ final class PracticeModel: ObservableObject {
     @AppStorage("zetamac.preferences.v1") private var archivedPreferences = Data()
     @AppStorage("zetamac.feedback.v1") private var archivedFeedback = Data()
     @AppStorage("zetamac.answer-streak.v1") private var archivedAnswerStreak = Data()
+    @AppStorage("zetamac.adaptive.question-order") private var archivedAdaptiveOrder = AdaptiveQuestionOrder.shuffled
     @AppStorage("zetamac.input.v1") private var archivedInput = Data()
     @AppStorage("zetamac.focus-facts.v1") private var archivedFocusFacts = Data()
     @AppStorage("zetamac.theme.v1") private var archivedTheme = Data()
@@ -33,6 +34,9 @@ final class PracticeModel: ObservableObject {
     }
     @Published private(set) var answerStreak = AnswerStreak() {
         didSet { if let data = try? JSONEncoder().encode(answerStreak) { archivedAnswerStreak = data } }
+    }
+    @Published var adaptiveQuestionOrder = AdaptiveQuestionOrder.shuffled {
+        didSet { archivedAdaptiveOrder = adaptiveQuestionOrder }
     }
     @Published private(set) var archive = GameArchive()
     @Published private(set) var storageError: String?
@@ -85,6 +89,7 @@ final class PracticeModel: ObservableObject {
             archivedPreferences = Data()
             archivedFeedback = Data()
             archivedAnswerStreak = Data()
+            archivedAdaptiveOrder = .shuffled
             archivedInput = Data()
             archivedFocusFacts = Data()
             UserDefaults.standard.removeObject(forKey: "zetamac.adaptive.selected-only")
@@ -102,6 +107,7 @@ final class PracticeModel: ObservableObject {
         }
         if let saved = try? JSONDecoder().decode(FeedbackPreferences.self, from: archivedFeedback) { feedbackPreferences = saved }
         if let saved = try? JSONDecoder().decode(AnswerStreak.self, from: archivedAnswerStreak) { answerStreak = saved }
+        adaptiveQuestionOrder = archivedAdaptiveOrder
         if let saved = try? JSONDecoder().decode(AnswerInputPreferences.self, from: archivedInput) { inputPreferences = saved }
         if let saved = try? JSONDecoder().decode([FocusFact].self, from: archivedFocusFacts) { focusFacts = saved }
         if let saved = try? JSONDecoder().decode(ThemePreferences.self, from: archivedTheme) { themePreferences = saved }
@@ -261,7 +267,9 @@ final class PracticeModel: ObservableObject {
     }
     func practiceAgain(_ game: GameRecord) {
         if let goal = game.adaptiveGoalSeconds {
-            startSession(game.preferences, goal: goal, plan: game.adaptivePlan)
+            var plan = game.adaptivePlan ?? AdaptiveTrainingPlan()
+            plan.questionOrder = plan.questionOrder ?? adaptiveQuestionOrder
+            startSession(game.preferences, goal: goal, plan: plan)
             return
         }
         preferences.durationSeconds = game.preferences.durationSeconds
@@ -286,6 +294,7 @@ final class PracticeModel: ObservableObject {
         selected.durationSeconds = duration
         var plan = AdaptiveTrainingPlan()
         plan.ranking = ranking
+        plan.questionOrder = adaptiveQuestionOrder
         plan.selectedOnly = selection != nil
         plan.facts = selection ?? includedFocusFacts
         startSession(selected, goal: goal, plan: plan)

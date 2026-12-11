@@ -367,6 +367,51 @@ final class ArithmeticCoreTests: XCTestCase {
         XCTAssertEqual(saved.facts.map(\.isIncluded), [true, true, false])
     }
 
+    func testAdaptiveShuffleChangesOrderAndPreservesEachCycle() throws {
+        let questions = try (2...6).map { try XCTUnwrap(ArithmeticQuestion.fact(.addition, left: $0, right: 7)) }
+        let ordered = questions + [questions[0], questions[2]]
+        func sequence(_ order: AdaptiveQuestionOrder, seed: UInt64) throws -> [ArithmeticQuestion] {
+            var plan = AdaptiveTrainingPlan()
+            plan.selectedOnly = true
+            plan.questionOrder = order
+            plan.facts = questions.enumerated().map { index, question in
+                FocusFact(question: question, customTurns: [0, 2].contains(index) ? 2 : 1)
+            }
+            var session = try PracticeSession(preferences: PracticePreferences(), adaptiveGoalSeconds: 1, adaptivePlan: plan)
+            var random = SeededRandom(state: seed)
+            try session.start(at: 0, using: &random)
+            return try (1...14).map { step in
+                let question = try XCTUnwrap(session.question)
+                let preview = try session.prepareNextQuestion(using: &random)
+                _ = try session.submit(String(question.answer), at: Double(step), using: &random)
+                XCTAssertEqual(session.question, preview)
+                return question
+            }
+        }
+        XCTAssertEqual(try sequence(.inOrder, seed: 1), ordered + ordered)
+        let shuffled = try sequence(.shuffled, seed: 1)
+        XCTAssertNotEqual(shuffled, try sequence(.shuffled, seed: 93))
+        for cycle in [shuffled.prefix(7), shuffled.suffix(7)] {
+            XCTAssertEqual(cycle.sorted { $0.left < $1.left }, ordered.sorted { $0.left < $1.left })
+        }
+    }
+
+    func testAdaptiveInOrderWalksThroughTheConfiguredRange() throws {
+        var prefs = PracticePreferences()
+        prefs.rules = [.init(operation: .subtraction, firstMinimum: 2, firstMaximum: 3, secondMinimum: 7, secondMaximum: 8)]
+        var plan = AdaptiveTrainingPlan()
+        plan.questionOrder = .inOrder
+        var session = try PracticeSession(preferences: prefs, adaptiveGoalSeconds: 1, adaptivePlan: plan)
+        var random = SeededRandom()
+        try session.start(at: 0, using: &random)
+        let asked = try (1...5).map { step in
+            let question = try XCTUnwrap(session.question)
+            _ = try session.submit(String(question.answer), at: Double(step), using: &random)
+            return question.displayText
+        }
+        XCTAssertEqual(asked, ["9 − 7", "10 − 8", "10 − 7", "11 − 8", "9 − 7"])
+    }
+
     func testAdaptiveRankingDistinguishesStuckSlowAndMissed() throws {
         let slow = try XCTUnwrap(ArithmeticQuestion.fact(.addition, left: 2, right: 3))
         let missed = try XCTUnwrap(ArithmeticQuestion.fact(.addition, left: 4, right: 5))

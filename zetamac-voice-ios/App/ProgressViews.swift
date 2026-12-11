@@ -70,6 +70,7 @@ private struct AdaptivePracticeView: View {
                              : "Only the checked questions in your Focus list appear.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                    AdaptiveOrderPicker()
                     PracticeDurationControl(seconds: $duration)
                     Picker("Goal per answer", selection: $goal) {
                         Text("0.80 seconds").tag(0.8)
@@ -94,6 +95,20 @@ private struct AdaptivePracticeView: View {
                 RankedDrillCard(operation: operation, facts: facts, duration: duration, goal: goal, ranking: $ranking)
             }.padding(22)
         }.background(theme.canvas).navigationTitle("Adaptive").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct AdaptiveOrderPicker: View {
+    @EnvironmentObject private var model: PracticeModel
+
+    var body: some View {
+        HStack {
+            Text("Question order")
+            Picker("Question order", selection: $model.adaptiveQuestionOrder) {
+                ForEach(AdaptiveQuestionOrder.allCases) { Text($0.title).tag($0) }
+            }.pickerStyle(.segmented)
+                .accessibilityIdentifier("adaptiveQuestionOrder")
+        }
     }
 }
 
@@ -163,6 +178,7 @@ private struct FocusLibraryView: View {
                         .foregroundStyle(.secondary)
                 }
                 if !model.focusFacts.isEmpty {
+                    AdaptiveOrderPicker()
                     Button("Start selected drill (\(selected.count))", systemImage: "play.fill") {
                         model.startAdaptive(operation: operation, duration: duration, goal: goal, ranking: ranking, only: selected)
                     }.disabled(selected.isEmpty)

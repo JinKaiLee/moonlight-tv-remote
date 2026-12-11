@@ -277,19 +277,39 @@ public enum QuestionGenerator {
             let rule = enabled[Int.random(in: enabled.indices, using: &random)]
             let first = Int.random(in: rule.firstMinimum...rule.firstMaximum, using: &random)
             let second = Int.random(in: rule.secondMinimum...rule.secondMaximum, using: &random)
-            switch rule.operation {
-            case .addition:
-                result = .init(operation: .addition, left: first, right: second, answer: first + second)
-            case .subtraction:
-                result = .init(operation: .subtraction, left: first + second, right: second, answer: first)
-            case .multiplication:
-                result = .init(operation: .multiplication, left: first, right: second, answer: first * second)
-            case .division:
-                result = .init(operation: .division, left: first * second, right: second, answer: first)
-            }
+            result = make(operation: rule.operation, first: first, second: second)
             if result != previous { break }
         }
         return result
+    }
+
+    fileprivate static func make(operation: MathOperation, first: Int, second: Int) -> ArithmeticQuestion {
+        switch operation {
+        case .addition: return .init(operation: .addition, left: first, right: second, answer: first + second)
+        case .subtraction: return .init(operation: .subtraction, left: first + second, right: second, answer: first)
+        case .multiplication: return .init(operation: .multiplication, left: first, right: second, answer: first * second)
+        case .division: return .init(operation: .division, left: first * second, right: second, answer: first)
+        }
+    }
+
+    fileprivate static func nextInOrder(rules: [OperationRule], position: inout Int) throws -> ArithmeticQuestion {
+        let enabled = rules.filter(\.enabled)
+        let remaining = enabled.map { rule in
+            (rule.firstMaximum - rule.firstMinimum + 1) * (rule.secondMaximum - rule.secondMinimum + 1)
+        }
+        let total = remaining.reduce(0, +)
+        guard total > 0 else { throw PracticeError.invalidConfiguration }
+        var offset = position % total
+        position = (offset + 1) % total
+        for (rule, count) in zip(enabled, remaining) {
+            if offset < count {
+                let width = rule.secondMaximum - rule.secondMinimum + 1
+                return make(operation: rule.operation, first: rule.firstMinimum + offset / width,
+                            second: rule.secondMinimum + offset % width)
+            }
+            offset -= count
+        }
+        throw PracticeError.invalidConfiguration
     }
 }
 
@@ -323,6 +343,7 @@ public struct PracticeSession: Sendable {
     public private(set) var streak = AnswerStreak()
     public private(set) var questionIndex = 0
     private var missedCurrent = false
+    private var nextOrderedPosition = 0
     private var review: AdaptiveReview?
     private var finishedElapsed: TimeInterval = 0
     private var lastAnswerElapsed: TimeInterval = 0
@@ -361,6 +382,7 @@ public struct PracticeSession: Sendable {
     }
     public mutating func start<R: RandomNumberGenerator>(at now: TimeInterval, using random: inout R) throws {
         questionIndex = 0
+        nextOrderedPosition = 0
         missedCurrent = false
         unsolvedMisses = []
         streak = AnswerStreak()
@@ -452,7 +474,12 @@ public struct PracticeSession: Sendable {
 
     private mutating func chooseQuestion<R: RandomNumberGenerator>(at index: Int, avoiding previous: ArithmeticQuestion?,
                                                                     using random: inout R) throws -> ArithmeticQuestion {
-        if let repeated = review?.take(at: index, avoiding: previous) { return repeated }
+        if let repeated = review?.take(at: index, avoiding: previous, using: &random) { return repeated }
+        if adaptivePlan?.questionOrder == .inOrder {
+            let next = try QuestionGenerator.nextInOrder(rules: preferences.rules, position: &nextOrderedPosition)
+            if next != previous { return next }
+            return try QuestionGenerator.nextInOrder(rules: preferences.rules, position: &nextOrderedPosition)
+        }
         return try QuestionGenerator.make(rules: preferences.rules, avoiding: previous, using: &random)
     }
 }
@@ -614,10 +641,17 @@ public struct FocusFact: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+public enum AdaptiveQuestionOrder: String, Codable, CaseIterable, Identifiable, Sendable {
+    case shuffled, inOrder
+    public var id: Self { self }
+    public var title: String { self == .shuffled ? "Shuffle" : "In Order" }
+}
+
 public struct AdaptiveTrainingPlan: Codable, Equatable, Sendable {
     public var ranking = AdaptiveRanking.mixed
     public var selectedOnly = false
     public var facts: [FocusFact] = []
+    public var questionOrder: AdaptiveQuestionOrder?
     public init() {}
 }
 
@@ -631,18 +665,20 @@ private struct AdaptiveReview: Sendable {
     }
     let goal: Double
     let selectedOnly: Bool
-    let selections: [FocusFact]
-    let totalWeight: Int
-    var credit: [Int]
+    let shuffled: Bool
+    let cycle: [ArithmeticQuestion]
+    var cycleRemaining: [ArithmeticQuestion] = []
     var entries: [ArithmeticQuestion: Entry] = [:]
 
     init(goal: Double, facts: [QuestionPerformance], rules: [OperationRule], plan: AdaptiveTrainingPlan) {
         self.goal = goal
         selectedOnly = plan.selectedOnly
+        shuffled = plan.questionOrder == .shuffled
         var seen: Set<ArithmeticQuestion> = []
-        selections = plan.facts.filter { $0.isIncluded && seen.insert($0.question).inserted }
-        totalWeight = selections.reduce(0) { $0 + $1.turns }
-        credit = Array(repeating: 0, count: selections.count)
+        let selections = plan.facts.filter { $0.isIncluded && seen.insert($0.question).inserted }
+        cycle = (0..<(selections.map(\.turns).max() ?? 0)).flatMap { pass in
+            selections.filter { $0.turns > pass }.map(\.question)
+        }
         for (index, fact) in facts.lazy.filter({ fact in rules.contains { fact.question.fits($0) } }).prefix(24).enumerated() {
             entries[fact.question] = Entry(due: 0, rank: index, turns: nil)
         }
@@ -651,24 +687,31 @@ private struct AdaptiveReview: Sendable {
         }
     }
 
-    mutating func take(at index: Int, avoiding previous: ArithmeticQuestion?) -> ArithmeticQuestion? {
+    mutating func take<R: RandomNumberGenerator>(at index: Int, avoiding previous: ArithmeticQuestion?,
+                                                 using random: inout R) -> ArithmeticQuestion? {
         if selectedOnly {
-            var best = 0
-            for i in selections.indices {
-                credit[i] += selections[i].turns
-                if credit[i] > credit[best] || (credit[i] == credit[best] && selections[best].question == previous) {
-                    best = i
-                }
+            if cycleRemaining.isEmpty {
+                cycleRemaining = shuffled ? cycle.shuffled(using: &random) : Array(cycle.reversed())
             }
-            credit[best] -= totalWeight
-            return selections[best].question
+            if shuffled, let last = cycleRemaining.indices.last, cycleRemaining[last] == previous,
+               let different = cycleRemaining.lastIndex(where: { $0 != previous }) {
+                cycleRemaining.swapAt(last, different)
+            }
+            return cycleRemaining.popLast()
         }
-        guard index.isMultiple(of: 2), let next = entries.filter({ $0.value.due <= index && $0.key != previous }).min(by: {
-            ($0.value.due, -($0.value.turns ?? 2), $0.value.rank, $0.key.displayText)
-                < ($1.value.due, -($1.value.turns ?? 2), $1.value.rank, $1.key.displayText)
-        })?.key else { return nil }
-        let gap = entries[next]?.repeatGap ?? 6
-        entries[next]?.due = index + gap
+        guard index.isMultiple(of: 2) else { return nil }
+        let due = entries.filter { $0.value.due <= index && $0.key != previous }
+        func comesFirst(_ a: (key: ArithmeticQuestion, value: Entry), _ b: (key: ArithmeticQuestion, value: Entry)) -> Bool {
+            (a.value.due, -(a.value.turns ?? 2), a.value.rank, a.key.displayText)
+                < (b.value.due, -(b.value.turns ?? 2), b.value.rank, b.key.displayText)
+        }
+        let next = shuffled
+            ? due.sorted(by: comesFirst).prefix(6).randomElement(using: &random)?.key
+            : due.min(by: comesFirst)?.key
+        if let next {
+            let gap = entries[next]?.repeatGap ?? 6
+            entries[next]?.due = index + gap
+        }
         return next
     }
 
