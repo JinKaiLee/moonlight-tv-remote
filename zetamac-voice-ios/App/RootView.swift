@@ -343,6 +343,8 @@ struct GameView: View {
                             .accessibilityIdentifier("scoreValue")
                     }
                     Spacer()
+                    AnswerStreakBadge(count: model.answerStreak.current)
+                    Spacer()
                     Text(model.countdown).font(.title2.monospacedDigit().weight(.medium))
                         .foregroundStyle(model.remainingSeconds <= 10 ? .red : .primary)
                         .accessibilityLabel("Time remaining \(model.countdown)")
@@ -434,6 +436,21 @@ struct GameView: View {
     }
 }
 
+struct AnswerStreakBadge: View {
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: count > 0 ? "flame.fill" : "flame")
+                .foregroundStyle(count > 0 ? Color.orange : Color.secondary)
+                .accessibilityHidden(true)
+            Text(String(count)).monospacedDigit()
+                .accessibilityLabel("Streak \(count)")
+                .accessibilityIdentifier("answerStreakValue")
+        }.font(.subheadline.weight(.semibold))
+    }
+}
+
 // Keep one native input view alive across questions. Reconcile the answer inside
 // the editing event so accepting a correct answer clears the field immediately.
 struct NumericAnswerField: UIViewRepresentable {
@@ -516,6 +533,11 @@ struct ResultsView: View {
                 HStack {
                     Metric(value: String(format: "%.1f", game.answersPerMinute), title: "Answers / min")
                     Metric(value: String(format: "%.0fs", game.elapsedSeconds), title: "Active time")
+                }.practiceCard()
+                HStack {
+                    Metric(value: String(game.bestAnswerStreak ?? 0), title: "Best this round")
+                    Metric(value: String(model.answerStreak.current), title: "Current streak")
+                    Metric(value: String(model.answerStreak.best), title: "Best streak")
                 }.practiceCard()
                 if let goal = game.adaptiveGoalSeconds {
                     let summary = SpeedSummary(questions: game.questions, unsolvedMisses: game.unsolvedMisses?.count ?? 0, goal: goal)

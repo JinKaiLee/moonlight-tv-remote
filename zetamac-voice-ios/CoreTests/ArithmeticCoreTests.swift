@@ -312,6 +312,31 @@ final class ArithmeticCoreTests: XCTestCase {
         XCTAssertEqual(speed.tracked, 2)
     }
 
+    func testFirstTryStreakSurvivesPartialInputAndBreaksOnWrongAnswerOrSkip() throws {
+        var prefs = PracticePreferences()
+        prefs.rules = [.init(operation: .addition, firstMinimum: 6, firstMaximum: 6, secondMinimum: 6, secondMaximum: 6)]
+        var random = SeededRandom()
+        var session = try PracticeSession(preferences: prefs, adaptiveGoalSeconds: 1)
+        try session.start(at: 0, using: &random)
+        XCTAssertEqual(try session.submit("12", at: 1, using: &random), .advanced)
+        XCTAssertEqual(try session.submit("1", at: 2, using: &random), .incorrect)
+        XCTAssertEqual(try session.submit("13", at: 2, countsAsAttempt: false, using: &random), .incorrect)
+        XCTAssertEqual(session.streak.current, 1)
+        XCTAssertEqual(try session.submit("12", at: 3, using: &random), .advanced)
+        XCTAssertEqual(session.streak.current, 2)
+        XCTAssertEqual(try session.submit("13", at: 4, using: &random), .wrong)
+        XCTAssertEqual(session.streak.current, 0)
+        XCTAssertEqual(try session.submit("12", at: 5, using: &random), .advanced)
+        XCTAssertEqual(session.streak.current, 0)
+        XCTAssertEqual(try session.submit("12", at: 6, using: &random), .advanced)
+        XCTAssertEqual(session.streak.current, 1)
+        XCTAssertEqual(try session.skip(at: 7, using: &random), .advanced)
+        XCTAssertEqual(session.streak.current, 0)
+        session.finish(at: 8)
+        XCTAssertEqual(GameRecord(session: session).bestAnswerStreak, 2)
+        XCTAssertEqual(try JSONDecoder().decode(AnswerStreak.self, from: JSONEncoder().encode(session.streak)), session.streak)
+    }
+
     func testSelectedDrillNeverAddsOtherQuestionsAndHonorsWeight() throws {
         let most = try XCTUnwrap(ArithmeticQuestion.fact(.addition, left: 97, right: 97))
         let least = try XCTUnwrap(ArithmeticQuestion.fact(.division, left: 24, right: 3))

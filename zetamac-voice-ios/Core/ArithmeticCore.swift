@@ -294,7 +294,21 @@ public enum QuestionGenerator {
 }
 
 public enum SessionPhase: String, Equatable, Sendable { case ready, running, paused, finished }
-public enum AnswerResult: Equatable { case advanced, incorrect, ignored, expired }
+public enum AnswerResult: Equatable { case advanced, wrong, incorrect, ignored, expired }
+
+public struct AnswerStreak: Codable, Equatable, Sendable {
+    public private(set) var current = 0
+    public private(set) var best = 0
+
+    public init() {}
+
+    public mutating func recordCorrect() {
+        current += 1
+        best = max(best, current)
+    }
+
+    public mutating func breakStreak() { current = 0 }
+}
 
 public struct PracticeSession: Sendable {
     public let id = UUID()
@@ -306,6 +320,7 @@ public struct PracticeSession: Sendable {
     public let adaptivePlan: AdaptiveTrainingPlan?
     public private(set) var answeredQuestions: [SolvedQuestion] = []
     public private(set) var unsolvedMisses: [ArithmeticQuestion] = []
+    public private(set) var streak = AnswerStreak()
     public private(set) var questionIndex = 0
     private var missedCurrent = false
     private var review: AdaptiveReview?
@@ -348,6 +363,7 @@ public struct PracticeSession: Sendable {
         questionIndex = 0
         missedCurrent = false
         unsolvedMisses = []
+        streak = AnswerStreak()
         question = try chooseQuestion(at: 0, avoiding: nil, using: &random)
         preparedQuestion = nil
         score = 0
@@ -392,19 +408,23 @@ public struct PracticeSession: Sendable {
         return preparedQuestion
     }
 
-    public mutating func submit<R: RandomNumberGenerator>(_ text: String, at now: TimeInterval,
+    public mutating func submit<R: RandomNumberGenerator>(_ text: String, at now: TimeInterval, countsAsAttempt: Bool = true,
                                                          using random: inout R) throws -> AnswerResult {
         guard phase == .running else { return .ignored }
         guard !update(at: now) else { return .expired }
-        guard let question, !text.isEmpty, text.utf8.allSatisfy({ (48...57).contains($0) }) else { return .incorrect }
-        guard Int(text) == question.answer else {
+        guard let question, text.utf8.allSatisfy({ (48...57).contains($0) }),
+              let value = Int(text) else { return .incorrect }
+        guard value == question.answer else {
             // A partial entry such as “1” for 12 is part of typing the answer.
-            if text.count >= String(question.answer).count { missedCurrent = true }
-            return .incorrect
+            guard countsAsAttempt, text.count >= String(question.answer).count else { return .incorrect }
+            missedCurrent = true
+            streak.breakStreak()
+            return .wrong
         }
         let elapsed = self.elapsed(at: now)
         let seconds = max(0, elapsed - lastAnswerElapsed)
         try advance(at: elapsed, using: &random)
+        if !missedCurrent { streak.recordCorrect() }
         answeredQuestions.append(SolvedQuestion(question: question, seconds: seconds, firstTryCorrect: !missedCurrent))
         review?.record(question, missed: missedCurrent, seconds: seconds, at: questionIndex - 1)
         missedCurrent = false
@@ -417,6 +437,7 @@ public struct PracticeSession: Sendable {
         guard !update(at: now) else { return .expired }
         try advance(at: elapsed(at: now), using: &random)
         unsolvedMisses.append(question)
+        streak.breakStreak()
         review?.record(question, missed: true, seconds: nil, at: questionIndex - 1)
         missedCurrent = false
         return .advanced
@@ -471,6 +492,7 @@ public struct GameRecord: Codable, Equatable, Identifiable, Sendable {
     public let adaptiveGoalSeconds: Double?
     public let adaptivePlan: AdaptiveTrainingPlan?
     public let unsolvedMisses: [ArithmeticQuestion]?
+    public let bestAnswerStreak: Int?
     public var isAdaptive: Bool { adaptiveGoalSeconds != nil }
     public var answersPerMinute: Double { elapsedSeconds > 0 ? Double(score) * 60 / elapsedSeconds : 0 }
     public var averageAnswerSeconds: Double? {
@@ -487,6 +509,7 @@ public struct GameRecord: Codable, Equatable, Identifiable, Sendable {
         adaptiveGoalSeconds = session.adaptiveGoalSeconds
         adaptivePlan = session.adaptivePlan
         unsolvedMisses = session.unsolvedMisses.isEmpty ? nil : session.unsolvedMisses
+        bestAnswerStreak = session.streak.best
     }
 }
 

@@ -129,6 +129,11 @@ struct SettingsView: View {
                     Slider(value: $model.feedbackPreferences.volume, in: 0...1, step: 0.05)
                         .accessibilityLabel("Effects volume")
                 }.disabled(!model.feedbackPreferences.sounds)
+                NavigationLink {
+                    AnswerSoundsView()
+                } label: {
+                    Label("Answer sounds", systemImage: "checkmark.bubble")
+                }.accessibilityIdentifier("answerSoundSettingsLink")
                 Toggle("Haptic feedback", isOn: $model.feedbackPreferences.haptics)
                 Button("Preview celebration", action: model.previewCelebration)
             } header: { Text("Feel & sound") }
@@ -154,6 +159,55 @@ struct SettingsView: View {
         .onAppear { model.navigationFeedback() }
         .onDisappear { model.stopVoicePreview() }
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { model.navigationFeedback(); dismiss() }.accessibilityIdentifier("settingsDone") } }
+    }
+}
+
+private struct AnswerSoundsView: View {
+    @Environment(\.appTheme) private var theme
+    @EnvironmentObject private var model: PracticeModel
+
+    var body: some View {
+        Form {
+            if !model.feedbackPreferences.sounds {
+                Section {
+                    Toggle("Sound effects", isOn: $model.feedbackPreferences.sounds)
+                } footer: { Text("Turn on sound effects to hear these during practice.") }
+            }
+            AnswerSoundSection(title: "Correct answer", sound: $model.feedbackPreferences.answers.correctSound,
+                               volume: $model.feedbackPreferences.answers.correctVolume) { model.previewAnswerSound(correct: true) }
+            AnswerSoundSection(title: "Wrong answer", sound: $model.feedbackPreferences.answers.wrongSound,
+                               volume: $model.feedbackPreferences.answers.wrongVolume) { model.previewAnswerSound(correct: false) }
+        }.scrollContentBackground(.hidden).background(theme.canvas)
+            .navigationTitle("Answer sounds").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct AnswerSoundSection: View {
+    let title: String
+    @Binding var sound: AnswerSound
+    @Binding var volume: Double
+    let preview: () -> Void
+
+    var body: some View {
+        Section(title) {
+            Picker("Sound", selection: $sound) {
+                ForEach(AnswerSound.allCases) { option in Text(option.rawValue).tag(option) }
+            }.accessibilityIdentifier("\(title) sound")
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Volume")
+                    Spacer()
+                    Text(volume, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Slider(value: $volume, in: 0...1, step: 0.01)
+                    .accessibilityLabel("\(title) volume")
+                    .accessibilityIdentifier("\(title) volume")
+            }.disabled(sound == .off)
+            Button(action: preview) { Label("Preview", systemImage: "speaker.wave.2") }
+                .disabled(sound == .off || volume == 0)
+                .accessibilityLabel("Preview \(title.lowercased()) sound")
+        }
     }
 }
 

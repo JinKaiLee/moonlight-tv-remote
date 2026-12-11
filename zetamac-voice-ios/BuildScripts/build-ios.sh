@@ -74,6 +74,7 @@ if [ "${ZETAMAC_ADAPTIVE_TESTS_ONLY:-0}" = 1 ]; then
     ui_test_selection+=(
         -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testAdaptiveFocusQuestionCanBeAddedAndDrilledOnItsOwn
         -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testAdaptivePracticeSavesSkippedFactsAndKeepsClassicAvailable
+        -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testAnswerStreakSurvivesRelaunchAndBreaksOnWrongAnswer
     )
 fi
 set +e

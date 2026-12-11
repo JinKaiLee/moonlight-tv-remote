@@ -1,11 +1,33 @@
 import AVFoundation
 import UIKit
 
+enum AnswerSound: String, CaseIterable, Codable, Identifiable {
+    case chime = "Soft chime"
+    case arcade = "Arcade"
+    case wood = "Wood tap"
+    case off = "Off"
+
+    var id: Self { self }
+}
+
+struct AnswerFeedbackSettings: Codable {
+    var correctSound = AnswerSound.chime
+    var correctVolume = 0.45
+    var wrongSound = AnswerSound.wood
+    var wrongVolume = 0.45
+}
+
 struct FeedbackPreferences: Codable {
     var sounds = true
     var navigationSounds = true
     var volume = 0.35
     var haptics = true
+    private var savedAnswers: AnswerFeedbackSettings?
+
+    var answers: AnswerFeedbackSettings {
+        get { savedAnswers ?? AnswerFeedbackSettings() }
+        set { savedAnswers = newValue }
+    }
 }
 
 // Speech and short effects share one audio route without stopping each other.
@@ -13,6 +35,7 @@ struct FeedbackPreferences: Codable {
 enum AppAudioSession {
     private static var owners = Set<String>()
     static func acquire(_ owner: String) throws {
+        guard !owners.contains(owner) else { return }
         let next = owners.union([owner])
         let audio = AVAudioSession.sharedInstance()
         if next.contains("speech") || next.contains("openai-speech") {
@@ -34,7 +57,12 @@ enum AppAudioSession {
 @MainActor
 final class FeedbackPlayer {
     enum Cue: CaseIterable, Hashable { case navigation, record, finish }
+    private struct AnswerCue: Hashable {
+        let correct: Bool
+        let sound: AnswerSound
+    }
     private var players: [Cue: AVAudioPlayer] = [:]
+    private var answerPlayers: [AnswerCue: AVAudioPlayer] = [:]
     private var releaseTask: Task<Void, Never>?
     private let silent: Bool
     private let keyHaptic = UISelectionFeedbackGenerator()
@@ -45,6 +73,15 @@ final class FeedbackPlayer {
             if let player = try? AVAudioPlayer(data: Self.audio(cue)) {
                 player.prepareToPlay()
                 players[cue] = player
+            }
+        }
+        for sound in AnswerSound.allCases where sound != .off {
+            for correct in [true, false] {
+                let cue = AnswerCue(correct: correct, sound: sound)
+                if let player = try? AVAudioPlayer(data: Self.answerAudio(cue)) {
+                    player.prepareToPlay()
+                    answerPlayers[cue] = player
+                }
             }
         }
     }
@@ -62,17 +99,31 @@ final class FeedbackPlayer {
         }
         guard preferences.sounds, cue != .navigation || preferences.navigationSounds,
               let player = players[cue] else { return }
-        do { try AppAudioSession.acquire("effects") } catch { return }
-        releaseTask?.cancel()
         // Never cut off a high-score chime with a navigation tap.
-        if cue != .record, players[.record]?.isPlaying == true { scheduleRelease(after: 0.8); return }
+        guard cue == .record || players[.record]?.isPlaying != true else { return }
         for other in players.values { other.stop() }
+        start(player, volume: preferences.volume)
+    }
+    func playAnswer(correct: Bool, preferences: FeedbackPreferences, preview: Bool = false) {
+        let settings = preferences.answers
+        let sound = correct ? settings.correctSound : settings.wrongSound
+        let volume = correct ? settings.correctVolume : settings.wrongVolume
+        guard (preview || preferences.sounds), volume > 0,
+              let player = answerPlayers[AnswerCue(correct: correct, sound: sound)] else { return }
+        for other in answerPlayers.values where other.isPlaying { other.stop() }
+        start(player, volume: volume)
+    }
+    private func start(_ player: AVAudioPlayer, volume: Double) {
+        do { try AppAudioSession.acquire("effects") } catch { return }
         player.currentTime = 0
-        player.volume = Float(min(1, max(0, preferences.volume)))
+        player.volume = Float(min(1, max(0, volume)))
         player.play()
-        scheduleRelease(after: player.duration + 0.1)
+        let longestRemaining = (Array(players.values) + Array(answerPlayers.values))
+            .filter(\.isPlaying).map { $0.duration - $0.currentTime }.max() ?? 0
+        scheduleRelease(after: longestRemaining + 0.1)
     }
     private func scheduleRelease(after seconds: Double) {
+        releaseTask?.cancel()
         releaseTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             guard !Task.isCancelled, self != nil else { return }
@@ -80,7 +131,6 @@ final class FeedbackPlayer {
         }
     }
     private static func audio(_ cue: Cue) -> Data {
-        let rate = 22_050
         let duration = cue == .record ? 0.72 : (cue == .finish ? 0.28 : 0.055)
         let notes: [(Double, Double)]
         switch cue {
@@ -88,6 +138,25 @@ final class FeedbackPlayer {
         case .record: notes = [(0, 523.25), (0.09, 659.25), (0.18, 783.99), (0.30, 1046.5)]
         case .finish: notes = [(0, 659.25), (0.09, 523.25)]
         }
+        return tones(notes, duration: duration, tail: cue == .navigation ? 0.025 : 0.16, overtone: 0.18)
+    }
+    private static func answerAudio(_ cue: AnswerCue) -> Data {
+        switch cue.sound {
+        case .chime:
+            return tones(cue.correct ? [(0, 880), (0.026, 1318.5)] : [(0, 440), (0.034, 293.66)],
+                         duration: 0.13, tail: 0.041, overtone: 0.14)
+        case .arcade:
+            return tones(cue.correct ? [(0, 659.25), (0.025, 1046.5)] : [(0, 392), (0.03, 220)],
+                         duration: 0.105, tail: 0.027, overtone: 0.5)
+        case .wood:
+            return tones(cue.correct ? [(0, 730), (0.023, 970)] : [(0, 290), (0.027, 220)],
+                         duration: 0.085, tail: 0.015, overtone: 0.34)
+        case .off:
+            return Data()
+        }
+    }
+    private static func tones(_ notes: [(Double, Double)], duration: Double, tail: Double, overtone: Double) -> Data {
+        let rate = 22_050
         let samples = Int(Double(rate) * duration)
         var pcm = Data()
         for index in 0..<samples {
@@ -95,9 +164,8 @@ final class FeedbackPlayer {
             var sample = 0.0
             for (start, frequency) in notes where time >= start {
                 let age = time - start
-                let tail = cue == .navigation ? 0.025 : 0.16
                 let envelope = min(1, age / 0.004) * exp(-age / tail)
-                sample += envelope * (sin(2 * .pi * frequency * age) + 0.18 * sin(4 * .pi * frequency * age)) * 0.23
+                sample += envelope * (sin(2 * .pi * frequency * age) + overtone * sin(4 * .pi * frequency * age)) * 0.23
             }
             let fade = min(1, (duration - time) / 0.02)
             var value = Int16(max(-1, min(1, sample * fade)) * 32767).littleEndian

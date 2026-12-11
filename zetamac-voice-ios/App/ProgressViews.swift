@@ -500,6 +500,15 @@ struct StatisticsView: View {
                     }
                 }.practiceCard()
                 OperationProgress(games: games, operation: operation, goal: goal)
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("First-try streaks", systemImage: "flame").font(.headline).foregroundStyle(theme.accent)
+                    HStack {
+                        Metric(value: String(model.answerStreak.current), title: "Current")
+                        Metric(value: String(model.answerStreak.best), title: "Best")
+                    }
+                    Text("A wrong answer or a skip resets your current streak. It carries over between rounds.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }.practiceCard()
                 RankedDrillCard(operation: operation,
                                 facts: GameArchive.rankedFacts(in: games, operation: operation, goal: goal, ranking: ranking),
                                 duration: duration, goal: goal, ranking: $ranking)
@@ -726,6 +735,7 @@ struct GameDetailView: View {
                 Text(game.date, format: .dateTime.month().day().year().hour().minute()).foregroundStyle(.secondary)
                 if !game.completed { Label("This session was ended early", systemImage: "stop.circle").font(.footnote).foregroundStyle(.secondary) }
                 if let average = game.averageAnswerSeconds { Text(String(format: "Average time per solved question: %.2f sec", average)).font(.footnote) }
+                if let streak = game.bestAnswerStreak { LabeledContent("Best first-try streak", value: String(streak)) }
                 if let goal = game.adaptiveGoalSeconds {
                     SpeedMetrics(summary: SpeedSummary(questions: game.questions, unsolvedMisses: game.unsolvedMisses?.count ?? 0, goal: goal), goal: goal)
                 }

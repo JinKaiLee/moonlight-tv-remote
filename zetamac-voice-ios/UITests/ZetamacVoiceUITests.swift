@@ -26,6 +26,31 @@ final class ZetamacVoiceUITests: XCTestCase {
         field.tap()
         field.typeText("2")
     }
+
+    func testAnswerStreakSurvivesRelaunchAndBreaksOnWrongAnswer() {
+        let app = launch()
+        app.buttons["startButton"].tap()
+        let field = app.textFields["answerField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText("22")
+        expectLabel(app.staticTexts["answerStreakValue"], "Streak 2")
+        app.buttons["pauseButton"].tap()
+        app.buttons["End session"].tap()
+        XCTAssertTrue(app.staticTexts["sessionComplete"].waitForExistence(timeout: 5))
+        app.terminate()
+
+        let relaunched = launch(reset: false)
+        relaunched.buttons["startButton"].tap()
+        expectLabel(relaunched.staticTexts["answerStreakValue"], "Streak 2")
+        let resumedField = relaunched.textFields["answerField"]
+        resumedField.typeText("3")
+        expectLabel(relaunched.staticTexts["answerStreakValue"], "Streak 0")
+        resumedField.typeText(XCUIKeyboardKey.delete.rawValue + "2")
+        expectLabel(relaunched.staticTexts["scoreValue"], "1")
+        expectLabel(relaunched.staticTexts["answerStreakValue"], "Streak 0")
+        resumedField.typeText("2")
+        expectLabel(relaunched.staticTexts["answerStreakValue"], "Streak 1")
+    }
     func testAdaptiveFocusQuestionCanBeAddedAndDrilledOnItsOwn() {
         let app = launch(duration: 60)
         app.tabBars.buttons["Adaptive"].tap()

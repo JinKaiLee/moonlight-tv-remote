@@ -8,6 +8,7 @@ final class PracticeModel: ObservableObject {
     private static let voiceSample = "Two plus nine"
     @AppStorage("zetamac.preferences.v1") private var archivedPreferences = Data()
     @AppStorage("zetamac.feedback.v1") private var archivedFeedback = Data()
+    @AppStorage("zetamac.answer-streak.v1") private var archivedAnswerStreak = Data()
     @AppStorage("zetamac.input.v1") private var archivedInput = Data()
     @AppStorage("zetamac.focus-facts.v1") private var archivedFocusFacts = Data()
     @AppStorage("zetamac.theme.v1") private var archivedTheme = Data()
@@ -29,6 +30,9 @@ final class PracticeModel: ObservableObject {
     }
     @Published var feedbackPreferences = FeedbackPreferences() {
         didSet { if let data = try? JSONEncoder().encode(feedbackPreferences) { archivedFeedback = data } }
+    }
+    @Published private(set) var answerStreak = AnswerStreak() {
+        didSet { if let data = try? JSONEncoder().encode(answerStreak) { archivedAnswerStreak = data } }
     }
     @Published private(set) var archive = GameArchive()
     @Published private(set) var storageError: String?
@@ -80,6 +84,7 @@ final class PracticeModel: ObservableObject {
         if arguments.contains("-reset-preferences") {
             archivedPreferences = Data()
             archivedFeedback = Data()
+            archivedAnswerStreak = Data()
             archivedInput = Data()
             archivedFocusFacts = Data()
             UserDefaults.standard.removeObject(forKey: "zetamac.adaptive.selected-only")
@@ -96,6 +101,7 @@ final class PracticeModel: ObservableObject {
             preferences = saved
         }
         if let saved = try? JSONDecoder().decode(FeedbackPreferences.self, from: archivedFeedback) { feedbackPreferences = saved }
+        if let saved = try? JSONDecoder().decode(AnswerStreak.self, from: archivedAnswerStreak) { answerStreak = saved }
         if let saved = try? JSONDecoder().decode(AnswerInputPreferences.self, from: archivedInput) { inputPreferences = saved }
         if let saved = try? JSONDecoder().decode([FocusFact].self, from: archivedFocusFacts) { focusFacts = saved }
         if let saved = try? JSONDecoder().decode(ThemePreferences.self, from: archivedTheme) { themePreferences = saved }
@@ -204,6 +210,9 @@ final class PracticeModel: ObservableObject {
     var currentRecord: GameRecord? { guard let id = session?.id else { return nil }; return archive.games.first { $0.id == id } }
     func navigationFeedback() { feedback.play(.navigation, preferences: feedbackPreferences) }
     func previewCelebration() { feedback.play(.record, preferences: feedbackPreferences) }
+    func previewAnswerSound(correct: Bool) {
+        feedback.playAnswer(correct: correct, preferences: feedbackPreferences, preview: true)
+    }
     func pressDigit(_ digit: Int) {
         guard phase == .running, (0...9).contains(digit) else { return }
         feedback.keyTap(preferences: feedbackPreferences)
@@ -313,30 +322,38 @@ final class PracticeModel: ObservableObject {
             session = current
             if result == .advanced {
                 answer = ""
+                if answerStreak.current > 0 { answerStreak.breakStreak() }
                 speakNewQuestion()
             } else if result == .expired { finishAudioAndTimer() }
         } catch { configurationError = "The practice settings are invalid. End this session and check the ranges." }
     }
     func updateAnswer(_ input: String) {
         guard phase == .running else { return }
-        answer = String(input.compactMap { character -> Character? in
+        let nextAnswer = String(input.compactMap { character -> Character? in
             guard let digit = character.wholeNumberValue, (0...9).contains(digit) else { return nil }
             return Character(String(digit))
         }.prefix(12))
+        let countsAsAttempt = !answer.hasPrefix(nextAnswer)
+        answer = nextAnswer
         guard var current = session else { return }
         do {
-            let result = try current.submit(answer, at: now, using: &random)
+            let result = try current.submit(answer, at: now, countsAsAttempt: countsAsAttempt, using: &random)
             if result == .advanced { _ = try current.prepareNextQuestion(using: &random) }
             session = current
             switch result {
             case .advanced:
                 answer = ""
+                if current.answeredQuestions.last?.firstTryCorrect == true { answerStreak.recordCorrect() }
+                feedback.playAnswer(correct: true, preferences: feedbackPreferences)
                 if let previousBest, current.score > previousBest, !newRecord {
                     newRecord = true
                     recordCelebrationCount += 1
                     feedback.play(.record, preferences: feedbackPreferences)
                 }
                 speakNewQuestion()
+            case .wrong:
+                if answerStreak.current > 0 { answerStreak.breakStreak() }
+                feedback.playAnswer(correct: false, preferences: feedbackPreferences)
             case .expired:
                 finishAudioAndTimer()
             default: break
