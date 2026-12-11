@@ -9,6 +9,7 @@ final class PracticeModel: ObservableObject {
     @AppStorage("zetamac.preferences.v1") private var archivedPreferences = Data()
     @AppStorage("zetamac.feedback.v1") private var archivedFeedback = Data()
     @AppStorage("zetamac.input.v1") private var archivedInput = Data()
+    @AppStorage("zetamac.focus-facts.v1") private var archivedFocusFacts = Data()
     @AppStorage("zetamac.theme.v1") private var archivedTheme = Data()
     @AppStorage("zetamac.question-flow.v1") private var archivedQuestionFlow = Data()
     @AppStorage("zetamac.natural-voice.v1") private var archivedNaturalVoice = NaturalVoice.voiceOne.rawValue
@@ -22,6 +23,9 @@ final class PracticeModel: ObservableObject {
     }
     @Published var inputPreferences = AnswerInputPreferences() {
         didSet { if let data = try? JSONEncoder().encode(inputPreferences) { archivedInput = data } }
+    }
+    @Published private(set) var focusFacts: [FocusFact] = [] {
+        didSet { if let data = try? JSONEncoder().encode(focusFacts) { archivedFocusFacts = data } }
     }
     @Published var feedbackPreferences = FeedbackPreferences() {
         didSet { if let data = try? JSONEncoder().encode(feedbackPreferences) { archivedFeedback = data } }
@@ -77,6 +81,9 @@ final class PracticeModel: ObservableObject {
             archivedPreferences = Data()
             archivedFeedback = Data()
             archivedInput = Data()
+            archivedFocusFacts = Data()
+            UserDefaults.standard.removeObject(forKey: "zetamac.adaptive.selected-only")
+            UserDefaults.standard.removeObject(forKey: "zetamac.adaptive.ranking")
             archivedTheme = Data()
             archivedQuestionFlow = Data()
             archivedNaturalVoice = NaturalVoice.voiceOne.rawValue
@@ -88,6 +95,7 @@ final class PracticeModel: ObservableObject {
         }
         if let saved = try? JSONDecoder().decode(FeedbackPreferences.self, from: archivedFeedback) { feedbackPreferences = saved }
         if let saved = try? JSONDecoder().decode(AnswerInputPreferences.self, from: archivedInput) { inputPreferences = saved }
+        if let saved = try? JSONDecoder().decode([FocusFact].self, from: archivedFocusFacts) { focusFacts = saved }
         if let saved = try? JSONDecoder().decode(ThemePreferences.self, from: archivedTheme) { themePreferences = saved }
         if let saved = try? JSONDecoder().decode(QuestionFlowPreferences.self, from: archivedQuestionFlow) { questionFlow = saved }
         naturalVoice = NaturalVoice(rawValue: archivedNaturalVoice)
@@ -205,9 +213,23 @@ final class PracticeModel: ObservableObject {
         updateAnswer(String(answer.dropLast()))
     }
     func clearAnswer() { updateAnswer("") }
+    func focusFrequency(for question: ArithmeticQuestion) -> ReviewFrequency? {
+        focusFacts.first { $0.question == question }?.frequency
+    }
+    func setFocus(_ question: ArithmeticQuestion, frequency: ReviewFrequency?) {
+        if let index = focusFacts.firstIndex(where: { $0.question == question }) {
+            if let frequency { focusFacts[index].frequency = frequency }
+            else { focusFacts.remove(at: index) }
+        } else if let frequency {
+            focusFacts.append(FocusFact(question: question, frequency: frequency))
+        }
+    }
+    func toggleFocus(_ question: ArithmeticQuestion) {
+        setFocus(question, frequency: focusFrequency(for: question) == nil ? .regular : nil)
+    }
     func practiceAgain(_ game: GameRecord) {
         if let goal = game.adaptiveGoalSeconds {
-            startSession(game.preferences, goal: goal)
+            startSession(game.preferences, goal: goal, plan: game.adaptivePlan)
             return
         }
         preferences.durationSeconds = game.preferences.durationSeconds
@@ -218,22 +240,33 @@ final class PracticeModel: ObservableObject {
     func start() {
         startSession(preferences)
     }
-    func startAdaptive(operation: MathOperation, duration: Int, goal: Double) {
+    func startAdaptive(operation: MathOperation, duration: Int, goal: Double, ranking: AdaptiveRanking,
+                       only selection: [FocusFact]? = nil) {
         var selected = preferences
-        guard var rule = selected.rules.first(where: { $0.operation == operation }) else { return }
-        rule.enabled = true
-        selected.rules = [rule]
+        if let selection {
+            let operations = Set(selection.map { $0.question.operation })
+            selected.rules = PracticePreferences().rules.filter { operations.contains($0.operation) }
+        } else {
+            guard var rule = selected.rules.first(where: { $0.operation == operation }) else { return }
+            rule.enabled = true
+            selected.rules = [rule]
+        }
         selected.durationSeconds = duration
-        startSession(selected, goal: goal)
+        var plan = AdaptiveTrainingPlan()
+        plan.ranking = ranking
+        plan.selectedOnly = selection != nil
+        plan.facts = selection ?? focusFacts
+        startSession(selected, goal: goal, plan: plan)
     }
-    private func startSession(_ settings: PracticePreferences, goal: Double? = nil) {
+    private func startSession(_ settings: PracticePreferences, goal: Double? = nil, plan: AdaptiveTrainingPlan? = nil) {
         do {
             let review = goal.flatMap { target in
                 settings.rules.first(where: \.enabled).map { rule in
-                    GameArchive.strugglingFacts(in: archive.recentGames(for: rule.operation), operation: rule.operation, goal: target)
+                    GameArchive.rankedFacts(in: archive.recentGames(for: rule.operation), operation: rule.operation,
+                                            goal: target, ranking: plan?.ranking ?? .mostMissed)
                 }
             } ?? []
-            var next = try PracticeSession(preferences: settings, adaptiveGoalSeconds: goal, reviewFacts: review)
+            var next = try PracticeSession(preferences: settings, adaptiveGoalSeconds: goal, reviewFacts: review, adaptivePlan: plan)
             try next.start(at: now, using: &random)
             _ = try next.prepareNextQuestion(using: &random)
             speech.stop()

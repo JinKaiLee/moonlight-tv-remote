@@ -35,22 +35,39 @@ private struct AdaptivePracticeView: View {
     @AppStorage("zetamac.adaptive.operation") private var operation = MathOperation.addition
     @AppStorage("zetamac.adaptive.duration") private var duration = 30
     @AppStorage("zetamac.adaptive.goal") private var goal = 1.0
+    @AppStorage("zetamac.adaptive.ranking") private var ranking = AdaptiveRanking.mixed
+    @AppStorage("zetamac.adaptive.selected-only") private var selectedOnly = false
 
     var body: some View {
         let games = model.archive.recentGames(for: operation)
-        let facts = GameArchive.strugglingFacts(in: games, operation: operation, goal: goal)
+        let facts = GameArchive.rankedFacts(in: games, operation: operation, goal: goal, ranking: ranking)
         let rule = model.preferences.rules.first { $0.operation == operation }
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     Label("Adaptive practice", systemImage: "scope")
                         .font(.system(.largeTitle, design: .rounded).weight(.bold))
-                    Text("Missed questions return sooner. Slow answers also come back, with fresh questions in between.")
+                    Text("Review what slows you down or drill a list you pick.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 14) {
-                    OperationPicker(operation: $operation)
-                    if let rule { Text("Number ranges \(rule.summary)").font(.caption).foregroundStyle(.secondary) }
+                    Picker("Questions", selection: $selectedOnly) {
+                        Text("Adaptive mix").tag(false)
+                        Text("Selected only").tag(true)
+                    }.pickerStyle(.segmented).accessibilityIdentifier("adaptiveScope")
+                    if !selectedOnly {
+                        OperationPicker(operation: $operation)
+                        if let rule { Text("Number ranges \(rule.summary)").font(.caption).foregroundStyle(.secondary) }
+                    }
+                    NavigationLink {
+                        FocusLibraryView(initialOperation: operation, goal: goal)
+                    } label: {
+                        Label("Focus list · \(model.focusFacts.count) selected", systemImage: "bookmark")
+                    }.accessibilityIdentifier("focusLibrary")
+                    if selectedOnly {
+                        Text("Draws only from your focus list, across the operations you picked.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Picker("Duration", selection: $duration) {
                         Text("30 sec").tag(30); Text("1 min").tag(60); Text("2 min").tag(120)
                     }.pickerStyle(.segmented)
@@ -60,21 +77,192 @@ private struct AdaptivePracticeView: View {
                         Text("1.50 seconds").tag(1.5)
                     }.accessibilityIdentifier("adaptiveGoal")
                     Button {
-                        model.startAdaptive(operation: operation, duration: duration, goal: goal)
+                        model.startAdaptive(operation: operation, duration: duration, goal: goal, ranking: ranking,
+                                            only: selectedOnly ? model.focusFacts : nil)
                     } label: {
-                        Label("Start adaptive practice", systemImage: "arrow.right").frame(maxWidth: .infinity)
+                        Label(selectedOnly ? "Start selected drill" : "Start adaptive practice", systemImage: "arrow.right")
+                            .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
-                    }.buttonStyle(.borderedProminent).disabled(rule == nil || rule?.validationMessage != nil)
+                    }.buttonStyle(.borderedProminent)
+                        .disabled(selectedOnly ? model.focusFacts.isEmpty : rule == nil || rule?.validationMessage != nil)
                         .accessibilityIdentifier("startAdaptiveButton")
-                    if let error = rule?.validationMessage ?? model.configurationError {
+                    if let error = (selectedOnly ? nil : rule?.validationMessage) ?? model.configurationError {
                         Text(error).font(.caption).foregroundStyle(.red)
                     }
-                    Text("Use Skip when you’re stuck. The question will go back into review.")
+                }.practiceCard()
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("Questions to work on", systemImage: "target").font(.headline).foregroundStyle(theme.accent)
+                    Picker("Rank by", selection: $ranking) {
+                        ForEach(AdaptiveRanking.allCases) { Text($0.title).tag($0) }
+                    }.accessibilityIdentifier("adaptiveRank")
+                    if facts.isEmpty {
+                        Text("Missed questions and answers above your goal will appear here.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(facts.prefix(6)) { FocusFactRow(question: $0.question, performance: $0) }
+                    if !facts.isEmpty {
+                        Button("Drill the top \(min(10, facts.count)) only") {
+                            let selection = facts.prefix(10).map {
+                                FocusFact(question: $0.question, frequency: model.focusFrequency(for: $0.question) ?? .regular)
+                            }
+                            model.startAdaptive(operation: operation, duration: duration, goal: goal, ranking: ranking, only: selection)
+                        }.buttonStyle(.bordered)
+                    }
+                    Text("From your last 12 sessions with \(operation.title.lowercased()). Stuck ranks questions you left unsolved first.")
                         .font(.caption).foregroundStyle(.secondary)
                 }.practiceCard()
-                StrugglingFactsCard(facts: facts, detail: "From your last 12 sessions with \(operation.title.lowercased()).")
             }.padding(22)
         }.background(theme.canvas).navigationTitle("Adaptive").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct FocusLibraryView: View {
+    @EnvironmentObject private var model: PracticeModel
+    @AppStorage("zetamac.adaptive.ranking") private var ranking = AdaptiveRanking.mixed
+    @State private var operation: MathOperation
+    @State private var query = ""
+    @State private var adding = false
+    let goal: Double
+
+    init(initialOperation: MathOperation, goal: Double) {
+        _operation = State(initialValue: initialOperation)
+        self.goal = goal
+    }
+
+    var body: some View {
+        let games = model.archive.recentGames(for: operation)
+        let ranked = GameArchive.rankedFacts(in: games, operation: operation, goal: goal, ranking: ranking, includeAll: true)
+        let marked = Set(model.focusFacts.map(\.question))
+        List {
+            Section {
+                if model.focusFacts.isEmpty {
+                    Text("Bookmark a question below, or add one by hand.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(model.focusFacts.filter { matches($0.question) }) { fact in
+                    FocusFactRow(question: fact.question, performance: ranked.first { $0.question == fact.question })
+                }
+            } header: { Text("Selected · \(model.focusFacts.count)") }
+              footer: { Text("In Selected only, Least, Normal, More, and Most get about 1, 2, 3, and 5 turns per cycle. Tap a bookmark again to remove the question.") }
+            Section {
+                OperationPicker(operation: $operation)
+                Picker("Rank by", selection: $ranking) {
+                    ForEach(AdaptiveRanking.allCases) { Text($0.title).tag($0) }
+                }
+                ForEach(ranked.filter { !marked.contains($0.question) && matches($0.question) }) { fact in
+                    FocusFactRow(question: fact.question, performance: fact)
+                }
+                if ranked.isEmpty {
+                    Text("No recent \(operation.title.lowercased()) questions yet.").foregroundStyle(.secondary)
+                }
+            } header: { Text("Recent questions") }
+        }
+        .searchable(text: $query, prompt: "Find a question")
+        .navigationTitle("Focus list").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Add question", systemImage: "plus") { adding = true }
+                    .accessibilityIdentifier("addFocusQuestion")
+            }
+        }
+        .sheet(isPresented: $adding) {
+            NavigationStack { AddFocusQuestion(operation: operation) }.environmentObject(model)
+        }
+    }
+
+    private func matches(_ question: ArithmeticQuestion) -> Bool {
+        let normalized = query.replacingOccurrences(of: " ", with: "")
+        return normalized.isEmpty || question.displayText.replacingOccurrences(of: " ", with: "").contains(normalized)
+            || question.spokenText.localizedCaseInsensitiveContains(query)
+    }
+}
+
+private struct FocusFactRow: View {
+    @EnvironmentObject private var model: PracticeModel
+    let question: ArithmeticQuestion
+    let performance: QuestionPerformance?
+
+    var body: some View {
+        let frequency = model.focusFrequency(for: question)
+        HStack {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(question.displayText).font(.headline.monospacedDigit())
+                if let performance {
+                    Text(statLine(performance)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            if let frequency {
+                Menu {
+                    ForEach(ReviewFrequency.allCases) { setting in
+                        Button {
+                            model.setFocus(question, frequency: setting)
+                        } label: {
+                            if setting == frequency { Label(setting.title, systemImage: "checkmark") }
+                            else { Text(setting.title) }
+                        }
+                    }
+                } label: {
+                    Label(frequency.title, systemImage: "arrow.clockwise").font(.caption.weight(.semibold))
+                }.accessibilityLabel("Repeat frequency for \(question.spokenText), \(frequency.title)")
+            }
+            Button { model.toggleFocus(question) } label: {
+                Image(systemName: frequency == nil ? "bookmark" : "bookmark.fill")
+                    .frame(minWidth: 44, minHeight: 44)
+            }.buttonStyle(.borderless)
+                .accessibilityLabel(frequency == nil ? "Select \(question.spokenText)" : "Remove \(question.spokenText)")
+        }
+    }
+
+    private func statLine(_ value: QuestionPerformance) -> String {
+        var parts = ["\(value.misses) missed", "\(value.unsolved) unsolved"]
+        if let average = value.averageSeconds { parts.insert("\(secondsText(average)) avg", at: 0) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+private struct AddFocusQuestion: View {
+    @EnvironmentObject private var model: PracticeModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var operation: MathOperation
+    @State private var left = ""
+    @State private var right = ""
+    @State private var frequency = ReviewFrequency.regular
+
+    init(operation: MathOperation) {
+        _operation = State(initialValue: operation)
+    }
+
+    private var question: ArithmeticQuestion? {
+        guard let first = Int(left), let second = Int(right) else { return nil }
+        return ArithmeticQuestion.fact(operation, left: first, right: second)
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                OperationPicker(operation: $operation)
+                TextField("First number", text: $left).keyboardType(.numberPad).accessibilityIdentifier("focusLeft")
+                TextField("Second number", text: $right).keyboardType(.numberPad).accessibilityIdentifier("focusRight")
+                Picker("Repeat frequency", selection: $frequency) {
+                    ForEach(ReviewFrequency.allCases) { Text($0.title).tag($0) }
+                }
+            } footer: {
+                if let question { Text("\(question.displayText) = \(question.answer)") }
+                else { Text("Use whole numbers. Subtraction needs a nonnegative answer, and division must come out even.") }
+            }
+        }
+        .navigationTitle("Add question").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") {
+                    guard let question else { return }
+                    model.setFocus(question, frequency: frequency)
+                    dismiss()
+                }.disabled(question == nil).accessibilityIdentifier("saveFocusQuestion")
+            }
+        }
     }
 }
 

@@ -219,7 +219,15 @@ struct GameView: View {
                             .accessibilityIdentifier("skipAdaptiveQuestion")
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if model.session?.adaptiveGoalSeconds != nil, let current = model.session?.question {
+                        let selected = model.focusFrequency(for: current) != nil
+                        Button { model.toggleFocus(current) } label: {
+                            Image(systemName: selected ? "bookmark.fill" : "bookmark")
+                        }
+                        .accessibilityLabel(selected ? "Remove question from focus" : "Save question for focus")
+                        .accessibilityIdentifier("focusCurrentQuestion")
+                    }
                     Button { model.pause() } label: { Image(systemName: "pause") }
                         .accessibilityLabel("Pause").accessibilityIdentifier("pauseButton")
                 }

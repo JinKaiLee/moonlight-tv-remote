@@ -234,6 +234,26 @@ public struct ArithmeticQuestion: Codable, Hashable, Sendable {
     public var displayText: String { "\(left) \(operation.symbol) \(right)" }
     public var spokenText: String { "\(left) \(operation.spokenOperator) \(right)" }
 
+    public static func fact(_ operation: MathOperation, left: Int, right: Int) -> Self? {
+        guard (0...99_980_001).contains(left), (0...9_999).contains(right) else { return nil }
+        let answer: Int
+        switch operation {
+        case .addition:
+            guard left <= 9_999 else { return nil }
+            answer = left + right
+        case .subtraction:
+            guard left >= right, left - right <= 9_999 else { return nil }
+            answer = left - right
+        case .multiplication:
+            guard left <= 9_999 else { return nil }
+            answer = left * right
+        case .division:
+            guard right > 0, left.isMultiple(of: right), left / right <= 9_999 else { return nil }
+            answer = left / right
+        }
+        return Self(operation: operation, left: left, right: right, answer: answer)
+    }
+
     fileprivate func fits(_ rule: OperationRule) -> Bool {
         let first = operation == .subtraction || operation == .division ? answer : left
         return rule.enabled && rule.operation == operation && rule.validationMessage == nil
@@ -282,6 +302,7 @@ public struct PracticeSession: Sendable {
     public private(set) var question: ArithmeticQuestion?
     public let preferences: PracticePreferences
     public let adaptiveGoalSeconds: Double?
+    public let adaptivePlan: AdaptiveTrainingPlan?
     public private(set) var answeredQuestions: [SolvedQuestion] = []
     public private(set) var unsolvedMisses: [ArithmeticQuestion] = []
     public private(set) var questionIndex = 0
@@ -294,13 +315,22 @@ public struct PracticeSession: Sendable {
     public private(set) var preparedQuestion: ArithmeticQuestion?
 
     public init(preferences: PracticePreferences, adaptiveGoalSeconds: Double? = nil,
-                reviewFacts: [QuestionPerformance] = []) throws {
+                reviewFacts: [QuestionPerformance] = [], adaptivePlan: AdaptiveTrainingPlan? = nil) throws {
         guard preferences.validationMessages.isEmpty,
               adaptiveGoalSeconds.map({ $0.isFinite && $0 > 0 }) ?? true else { throw PracticeError.invalidConfiguration }
+        if adaptivePlan?.selectedOnly == true {
+            guard adaptiveGoalSeconds != nil, adaptivePlan?.facts.isEmpty == false else {
+                throw PracticeError.invalidConfiguration
+            }
+        }
         self.preferences = preferences
         self.adaptiveGoalSeconds = adaptiveGoalSeconds
+        self.adaptivePlan = adaptivePlan
         pausedRemaining = TimeInterval(preferences.durationSeconds)
-        if let goal = adaptiveGoalSeconds { review = AdaptiveReview(goal: goal, facts: reviewFacts, rules: preferences.rules) }
+        if let goal = adaptiveGoalSeconds {
+            review = AdaptiveReview(goal: goal, facts: reviewFacts, rules: preferences.rules,
+                                    plan: adaptivePlan ?? AdaptiveTrainingPlan())
+        }
     }
     public func remaining(at now: TimeInterval) -> TimeInterval {
         switch phase {
@@ -436,6 +466,7 @@ public struct GameRecord: Codable, Equatable, Identifiable, Sendable {
     public let completed: Bool
     public let questions: [SolvedQuestion]
     public let adaptiveGoalSeconds: Double?
+    public let adaptivePlan: AdaptiveTrainingPlan?
     public let unsolvedMisses: [ArithmeticQuestion]?
     public var isAdaptive: Bool { adaptiveGoalSeconds != nil }
     public var answersPerMinute: Double { elapsedSeconds > 0 ? Double(score) * 60 / elapsedSeconds : 0 }
@@ -451,6 +482,7 @@ public struct GameRecord: Codable, Equatable, Identifiable, Sendable {
         completed = elapsedSeconds >= Double(preferences.durationSeconds) - 0.01
         questions = session.answeredQuestions
         adaptiveGoalSeconds = session.adaptiveGoalSeconds
+        adaptivePlan = session.adaptivePlan
         unsolvedMisses = session.unsolvedMisses.isEmpty ? nil : session.unsolvedMisses
     }
 }
@@ -487,42 +519,113 @@ public struct QuestionPerformance: Identifiable, Equatable, Sendable {
     public let question: ArithmeticQuestion
     public fileprivate(set) var solved = 0
     public fileprivate(set) var misses = 0
+    public fileprivate(set) var unsolved = 0
     fileprivate var totalSeconds: Double = 0
     public var id: ArithmeticQuestion { question }
     public var averageSeconds: Double? { solved > 0 ? totalSeconds / Double(solved) : nil }
 }
 
+public enum AdaptiveRanking: String, Codable, CaseIterable, Identifiable, Sendable {
+    case mixed, stuck, slowest, mostMissed
+    public var id: Self { self }
+    public var title: String {
+        switch self {
+        case .mixed: return "Mixed difficulty"
+        case .stuck: return "Most often stuck"
+        case .slowest: return "Slowest answers"
+        case .mostMissed: return "Most missed"
+        }
+    }
+}
+
+public enum ReviewFrequency: Int, Codable, CaseIterable, Identifiable, Sendable {
+    case least = 1, regular = 2, more = 3, most = 5
+    public var id: Self { self }
+    public var title: String {
+        switch self {
+        case .least: return "Least"
+        case .regular: return "Normal"
+        case .more: return "More"
+        case .most: return "Most"
+        }
+    }
+}
+
+public struct FocusFact: Codable, Equatable, Identifiable, Sendable {
+    public let question: ArithmeticQuestion
+    public var frequency: ReviewFrequency
+    public var id: ArithmeticQuestion { question }
+
+    public init(question: ArithmeticQuestion, frequency: ReviewFrequency = .regular) {
+        self.question = question
+        self.frequency = frequency
+    }
+}
+
+public struct AdaptiveTrainingPlan: Codable, Equatable, Sendable {
+    public var ranking = AdaptiveRanking.mixed
+    public var selectedOnly = false
+    public var facts: [FocusFact] = []
+    public init() {}
+}
+
 private struct AdaptiveReview: Sendable {
     struct Entry: Sendable {
         var due: Int
-        var missed: Bool
+        var rank: Int
+        var frequency: ReviewFrequency?
         var cleanFastAnswers = 0
     }
     let goal: Double
+    let selectedOnly: Bool
+    let selections: [FocusFact]
+    let totalWeight: Int
+    var credit: [Int]
     var entries: [ArithmeticQuestion: Entry] = [:]
 
-    init(goal: Double, facts: [QuestionPerformance], rules: [OperationRule]) {
+    init(goal: Double, facts: [QuestionPerformance], rules: [OperationRule], plan: AdaptiveTrainingPlan) {
         self.goal = goal
-        for fact in facts.lazy.filter({ fact in rules.contains { fact.question.fits($0) } }).prefix(24) {
-            entries[fact.question] = Entry(due: 0, missed: fact.misses > 0)
+        selectedOnly = plan.selectedOnly
+        var seen: Set<ArithmeticQuestion> = []
+        selections = plan.facts.filter { seen.insert($0.question).inserted }
+        totalWeight = selections.reduce(0) { $0 + $1.frequency.rawValue }
+        credit = Array(repeating: 0, count: selections.count)
+        for (index, fact) in facts.lazy.filter({ fact in rules.contains { fact.question.fits($0) } }).prefix(24).enumerated() {
+            entries[fact.question] = Entry(due: 0, rank: index, frequency: nil)
+        }
+        for (index, fact) in selections.enumerated() where rules.contains(where: { fact.question.fits($0) }) {
+            entries[fact.question] = Entry(due: 0, rank: index, frequency: fact.frequency)
         }
     }
 
     mutating func take(at index: Int, avoiding previous: ArithmeticQuestion?) -> ArithmeticQuestion? {
-        // Reserve every other slot for variety and leave several questions between reviews.
+        if selectedOnly {
+            var best = 0
+            for i in selections.indices {
+                credit[i] += selections[i].frequency.rawValue
+                if credit[i] > credit[best] || (credit[i] == credit[best] && selections[best].question == previous) {
+                    best = i
+                }
+            }
+            credit[best] -= totalWeight
+            return selections[best].question
+        }
         guard index.isMultiple(of: 2), let next = entries.filter({ $0.value.due <= index && $0.key != previous }).min(by: {
-            if $0.value.missed != $1.value.missed { return $0.value.missed }
-            return ($0.value.due, $0.key.displayText) < ($1.value.due, $1.key.displayText)
+            ($0.value.due, -($0.value.frequency?.rawValue ?? 2), $0.value.rank, $0.key.displayText)
+                < ($1.value.due, -($1.value.frequency?.rawValue ?? 2), $1.value.rank, $1.key.displayText)
         })?.key else { return nil }
-        entries[next]?.due = index + 6
+        let gap = entries[next]?.frequency.map { 12 - 2 * $0.rawValue } ?? 6
+        entries[next]?.due = index + gap
         return next
     }
 
     mutating func record(_ question: ArithmeticQuestion, missed: Bool, seconds: Double?, at index: Int) {
+        guard !selectedOnly else { return }
+        let saved = entries[question]
         if missed || (seconds ?? 0) > goal {
-            let needsReview = missed || entries[question]?.missed == true
-            entries[question] = Entry(due: index + (needsReview ? 3 : 5), missed: needsReview)
-        } else if var entry = entries[question] {
+            let gap = saved?.frequency.map { 12 - 2 * $0.rawValue } ?? (missed ? 3 : 5)
+            entries[question] = Entry(due: index + gap, rank: saved?.rank ?? 24, frequency: saved?.frequency)
+        } else if var entry = saved, entry.frequency == nil {
             entry.cleanFastAnswers += 1
             entries[question] = entry.cleanFastAnswers >= 2 ? nil : entry
         }
@@ -558,6 +661,11 @@ extension GameArchive {
     }
 
     public static func strugglingFacts(in games: [GameRecord], operation: MathOperation, goal: Double) -> [QuestionPerformance] {
+        rankedFacts(in: games, operation: operation, goal: goal, ranking: .mostMissed)
+    }
+
+    public static func rankedFacts(in games: [GameRecord], operation: MathOperation, goal: Double,
+                                   ranking: AdaptiveRanking, includeAll: Bool = false) -> [QuestionPerformance] {
         var stats: [ArithmeticQuestion: QuestionPerformance] = [:]
         for game in games {
             for solved in game.questions where solved.question.operation == operation {
@@ -568,12 +676,22 @@ extension GameArchive {
             }
             for question in game.unsolvedMisses ?? [] where question.operation == operation {
                 stats[question, default: QuestionPerformance(question: question)].misses += 1
+                stats[question]?.unsolved += 1
             }
         }
-        return stats.values.filter { $0.misses > 0 || ($0.averageSeconds ?? 0) > goal }.sorted {
-            if $0.misses != $1.misses { return $0.misses > $1.misses }
-            if $0.averageSeconds != $1.averageSeconds { return ($0.averageSeconds ?? 0) > ($1.averageSeconds ?? 0) }
-            return $0.question.displayText < $1.question.displayText
+        func score(_ fact: QuestionPerformance) -> (Double, Double, Double) {
+            let time = fact.averageSeconds ?? 0
+            let misses = Double(fact.misses), unsolved = Double(fact.unsolved)
+            switch ranking {
+            case .mixed: return (2 * misses + unsolved + min(time / max(goal, 0.1), 5), unsolved, time)
+            case .stuck: return (unsolved, time, misses)
+            case .slowest: return (time, misses, unsolved)
+            case .mostMissed: return (misses, time, unsolved)
+            }
+        }
+        return stats.values.filter { includeAll || $0.misses > 0 || ($0.averageSeconds ?? 0) > goal }.sorted {
+            let lhs = score($0), rhs = score($1)
+            return lhs == rhs ? $0.question.displayText < $1.question.displayText : lhs > rhs
         }
     }
 }

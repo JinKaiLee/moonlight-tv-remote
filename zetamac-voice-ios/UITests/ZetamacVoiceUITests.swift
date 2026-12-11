@@ -26,6 +26,33 @@ final class ZetamacVoiceUITests: XCTestCase {
         field.tap()
         field.typeText("2")
     }
+    func testAdaptiveFocusQuestionCanBeAddedAndDrilledOnItsOwn() {
+        let app = launch(duration: 60)
+        app.tabBars.buttons["Adaptive"].tap()
+        let focus = app.buttons["focusLibrary"]
+        XCTAssertTrue(focus.waitForExistence(timeout: 5))
+        focus.tap()
+        app.buttons["addFocusQuestion"].tap()
+        let left = app.textFields["focusLeft"]
+        XCTAssertTrue(left.waitForExistence(timeout: 5))
+        left.tap()
+        left.typeText("7")
+        let right = app.textFields["focusRight"]
+        right.tap()
+        right.typeText("8")
+        app.buttons["saveFocusQuestion"].tap()
+        XCTAssertTrue(app.staticTexts["7 + 8"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Adaptive"].tap()
+        app.segmentedControls["adaptiveScope"].buttons["Selected only"].tap()
+        let start = app.buttons["startAdaptiveButton"]
+        for _ in 0..<3 where !start.isHittable { app.swipeUp() }
+        start.tap()
+        expectLabel(app.staticTexts["question"], "7 plus 8")
+        app.textFields["answerField"].typeText("15")
+        expectLabel(app.staticTexts["scoreValue"], "1")
+        expectLabel(app.staticTexts["question"], "7 plus 8")
+    }
+
     func testAdaptivePracticeSavesSkippedFactsAndKeepsClassicAvailable() {
         let app = launch(duration: 600)
         XCTAssertTrue(app.buttons["startButton"].waitForExistence(timeout: 5))

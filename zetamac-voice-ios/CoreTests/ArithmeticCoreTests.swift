@@ -310,6 +310,61 @@ final class ArithmeticCoreTests: XCTestCase {
         XCTAssertEqual(speed.tracked, 2)
     }
 
+    func testSelectedDrillNeverAddsOtherQuestionsAndHonorsWeight() throws {
+        let most = try XCTUnwrap(ArithmeticQuestion.fact(.addition, left: 97, right: 97))
+        let least = try XCTUnwrap(ArithmeticQuestion.fact(.division, left: 24, right: 3))
+        var plan = AdaptiveTrainingPlan()
+        plan.selectedOnly = true
+        XCTAssertThrowsError(try PracticeSession(preferences: PracticePreferences(), adaptiveGoalSeconds: 1, adaptivePlan: plan))
+        plan.facts = [FocusFact(question: most, frequency: .most), FocusFact(question: least, frequency: .least)]
+        var drill = try PracticeSession(preferences: PracticePreferences(), adaptiveGoalSeconds: 1, adaptivePlan: plan)
+        var random = SeededRandom()
+        try drill.start(at: 0, using: &random)
+        var counts: [ArithmeticQuestion: Int] = [:]
+        for step in 1...24 {
+            let current = try XCTUnwrap(drill.question)
+            counts[current, default: 0] += 1
+            let next = try drill.prepareNextQuestion(using: &random)
+            if step.isMultiple(of: 3) {
+                XCTAssertEqual(try drill.skip(at: Double(step), using: &random), .advanced)
+            } else {
+                XCTAssertEqual(try drill.submit(String(current.answer), at: Double(step), using: &random), .advanced)
+            }
+            XCTAssertEqual(drill.question, next)
+        }
+        XCTAssertEqual(counts, [most: 20, least: 4])
+    }
+
+    func testAdaptiveRankingDistinguishesStuckSlowAndMissed() throws {
+        let slow = try XCTUnwrap(ArithmeticQuestion.fact(.addition, left: 2, right: 3))
+        let missed = try XCTUnwrap(ArithmeticQuestion.fact(.addition, left: 4, right: 5))
+        let stuck = try XCTUnwrap(ArithmeticQuestion.fact(.addition, left: 6, right: 7))
+        var plan = AdaptiveTrainingPlan()
+        plan.selectedOnly = true
+        plan.facts = [slow, missed, stuck].map { FocusFact(question: $0) }
+        var drill = try PracticeSession(preferences: PracticePreferences(), adaptiveGoalSeconds: 1, adaptivePlan: plan)
+        var random = SeededRandom()
+        var now = 0.0
+        try drill.start(at: now, using: &random)
+        for step in 1...12 {
+            let current = try XCTUnwrap(drill.question)
+            now += current == slow ? 4 : 0.5
+            if current == stuck && step < 10 {
+                _ = try drill.skip(at: now, using: &random)
+            } else {
+                if current == missed { _ = try drill.submit("0", at: now, using: &random) }
+                _ = try drill.submit(String(current.answer), at: now, using: &random)
+            }
+        }
+        drill.finish(at: now)
+        let game = GameRecord(session: drill)
+        let decoded = try JSONDecoder().decode(GameRecord.self, from: JSONEncoder().encode(game))
+        XCTAssertEqual(decoded.adaptivePlan, plan)
+        XCTAssertEqual(GameArchive.rankedFacts(in: [game], operation: .addition, goal: 1, ranking: .stuck).first?.question, stuck)
+        XCTAssertEqual(GameArchive.rankedFacts(in: [game], operation: .addition, goal: 1, ranking: .slowest).first?.question, slow)
+        XCTAssertEqual(GameArchive.rankedFacts(in: [game], operation: .addition, goal: 1, ranking: .mostMissed).first?.question, missed)
+    }
+
     func testAdaptiveRevisitsMissesWithSpacingAndKeepsClassicScoresSeparate() throws {
         var prefs = PracticePreferences()
         prefs.rules = [.init(operation: .addition, firstMinimum: 2, firstMaximum: 100, secondMinimum: 2, secondMaximum: 100)]

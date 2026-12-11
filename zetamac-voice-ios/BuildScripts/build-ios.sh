@@ -70,6 +70,12 @@ if [ "${ZETAMAC_KEYPAD_TESTS_ONLY:-0}" = 1 ]; then
         -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testCustomKeypadPreviewUsesBothLayouts
     )
 fi
+if [ "${ZETAMAC_ADAPTIVE_TESTS_ONLY:-0}" = 1 ]; then
+    ui_test_selection+=(
+        -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testAdaptiveFocusQuestionCanBeAddedAndDrilledOnItsOwn
+        -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testAdaptivePracticeSavesSkippedFactsAndKeepsClassicAvailable
+    )
+fi
 set +e
 xcodebuild test \
     ${ui_test_selection[@]+"${ui_test_selection[@]}"} \
