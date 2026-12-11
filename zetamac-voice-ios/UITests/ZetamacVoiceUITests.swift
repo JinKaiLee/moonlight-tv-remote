@@ -52,6 +52,27 @@ final class ZetamacVoiceUITests: XCTestCase {
         resumedField.typeText("2")
         expectLabel(relaunched.staticTexts["answerStreakValue"], "Streak 1")
     }
+
+    func testRapidKeypadEntryWithAnswerSoundsEnabled() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-ui-testing", "-reset-preferences", "-reset-history", "-single-question",
+                               "-two-digit-question", "-test-duration", "60", "-test-answer-effects"]
+        app.launch()
+        app.buttons["startButton"].tap()
+        let one = app.buttons["keypadDigit-1"]
+        let two = app.buttons["keypadDigit-2"]
+        XCTAssertTrue(one.waitForExistence(timeout: 7))
+        one.tap()
+        expectLabel(app.staticTexts["scoreValue"], "0")
+        XCTAssertEqual(app.textFields["answerField"].value as? String, "1")
+        app.buttons["keypadDigit-9"].tap()
+        XCTAssertEqual(app.textFields["answerField"].value as? String, "19")
+        app.buttons["keypadDelete"].tap()
+        two.tap()
+        for _ in 0..<3 { one.tap(); two.tap() }
+        expectLabel(app.staticTexts["scoreValue"], "4")
+        expectLabel(app.staticTexts["answerStreakValue"], "Streak 3")
+    }
     func testAdaptiveFocusQuestionCanBeAddedAndDrilledOnItsOwn() {
         let app = launch(duration: 60)
         app.tabBars.buttons["Adaptive"].tap()

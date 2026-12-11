@@ -339,7 +339,7 @@ struct GameView: View {
                         Text("SCORE").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         Text(String(model.score)).font(.title2.monospacedDigit().weight(.semibold))
                             .contentTransition(.numericText())
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: model.score)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: model.score)
                             .accessibilityIdentifier("scoreValue")
                     }
                     Spacer()

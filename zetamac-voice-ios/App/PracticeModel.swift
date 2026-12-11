@@ -32,9 +32,7 @@ final class PracticeModel: ObservableObject {
     @Published var feedbackPreferences = FeedbackPreferences() {
         didSet { if let data = try? JSONEncoder().encode(feedbackPreferences) { archivedFeedback = data } }
     }
-    @Published private(set) var answerStreak = AnswerStreak() {
-        didSet { if let data = try? JSONEncoder().encode(answerStreak) { archivedAnswerStreak = data } }
-    }
+    @Published private(set) var answerStreak = AnswerStreak()
     @Published var adaptiveQuestionOrder = AdaptiveQuestionOrder.shuffled {
         didSet { archivedAdaptiveOrder = adaptiveQuestionOrder }
     }
@@ -70,6 +68,8 @@ final class PracticeModel: ObservableObject {
     private var historyCanBeSaved = true
     private var random = SystemRandomNumberGenerator()
     private var timer: Timer?
+    private var streakSaveTask: Task<Void, Never>?
+    private var questionSpeechTask: Task<Void, Never>?
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     init() {
@@ -77,7 +77,7 @@ final class PracticeModel: ObservableObject {
         let testing = arguments.contains("-ui-testing")
         isUITesting = testing
         speech = SpeechPlayer(silentTestMode: testing && !arguments.contains("-test-natural-voice") && !OpenAISpeechConnection.usesFixture)
-        feedback = FeedbackPlayer(silent: testing)
+        feedback = FeedbackPlayer(silent: testing && !arguments.contains("-test-answer-effects"))
         let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("ZetamacVoice", isDirectory: true)
         historyStore = GameHistoryStore(url: directory.appendingPathComponent(testing ? "TestHistory.json" : "History.json"))
@@ -143,7 +143,11 @@ final class PracticeModel: ObservableObject {
         speech.onInterruption = { [weak self] in self?.pause() }
         if let naturalVoice, openAIVoice == nil { speech.prepareNaturalVoice(naturalVoice) }
     }
-    deinit { timer?.invalidate() }
+    deinit {
+        timer?.invalidate()
+        streakSaveTask?.cancel()
+        questionSpeechTask?.cancel()
+    }
 
     var automaticVoice: InstalledVoice? {
         InstalledVoice.automaticChoice(in: voices, preferredLanguage: speechLanguage)
@@ -221,13 +225,13 @@ final class PracticeModel: ObservableObject {
     }
     func pressDigit(_ digit: Int) {
         guard phase == .running, (0...9).contains(digit) else { return }
-        feedback.keyTap(preferences: feedbackPreferences)
         updateAnswer(answer + String(digit))
+        queueKeyHaptic()
     }
     func eraseDigit() {
         guard phase == .running else { return }
-        feedback.keyTap(preferences: feedbackPreferences)
         updateAnswer(String(answer.dropLast()))
+        queueKeyHaptic()
     }
     func clearAnswer() { updateAnswer("") }
     var includedFocusFacts: [FocusFact] { focusFacts.filter(\.isIncluded) }
@@ -318,6 +322,7 @@ final class PracticeModel: ObservableObject {
             previousBest = goal == nil ? archive.best(for: settings) : nil
             newRecord = false
             remainingSeconds = settings.durationSeconds
+            feedback.beginRound(preferences: feedbackPreferences)
             navigationFeedback()
             startTimer()
             speakNewQuestion()
@@ -331,43 +336,91 @@ final class PracticeModel: ObservableObject {
             session = current
             if result == .advanced {
                 answer = ""
-                if answerStreak.current > 0 { answerStreak.breakStreak() }
-                speakNewQuestion()
+                breakAnswerStreak()
+                queueQuestionSpeech()
             } else if result == .expired { finishAudioAndTimer() }
         } catch { configurationError = "The practice settings are invalid. End this session and check the ranges." }
     }
     func updateAnswer(_ input: String) {
         guard phase == .running else { return }
-        let nextAnswer = String(input.compactMap { character -> Character? in
+        let nextAnswer = input.utf8.count <= 12 && input.utf8.allSatisfy({ (48...57).contains($0) })
+            ? input : String(input.lazy.compactMap { character -> Character? in
             guard let digit = character.wholeNumberValue, (0...9).contains(digit) else { return nil }
             return Character(String(digit))
         }.prefix(12))
+        guard nextAnswer != answer, var current = session else { return }
         let countsAsAttempt = !answer.hasPrefix(nextAnswer)
-        answer = nextAnswer
-        guard var current = session else { return }
         do {
-            let result = try current.submit(answer, at: now, countsAsAttempt: countsAsAttempt, using: &random)
-            if result == .advanced { _ = try current.prepareNextQuestion(using: &random) }
-            session = current
+            let result = try current.submit(nextAnswer, at: now, countsAsAttempt: countsAsAttempt, using: &random)
             switch result {
             case .advanced:
+                _ = try current.prepareNextQuestion(using: &random)
+                session = current
                 answer = ""
-                if current.answeredQuestions.last?.firstTryCorrect == true { answerStreak.recordCorrect() }
-                feedback.playAnswer(correct: true, preferences: feedbackPreferences)
-                if let previousBest, current.score > previousBest, !newRecord {
+                if current.answeredQuestions.last?.firstTryCorrect == true {
+                    answerStreak.recordCorrect()
+                    scheduleStreakSave()
+                }
+                let celebrate = !newRecord && previousBest.map { current.score > $0 } == true
+                if celebrate {
                     newRecord = true
                     recordCelebrationCount += 1
-                    feedback.play(.record, preferences: feedbackPreferences)
                 }
-                speakNewQuestion()
+                queueAnswerFeedback(correct: true, celebrate: celebrate)
+                queueQuestionSpeech()
             case .wrong:
-                if answerStreak.current > 0 { answerStreak.breakStreak() }
-                feedback.playAnswer(correct: false, preferences: feedbackPreferences)
+                session = current
+                answer = nextAnswer
+                breakAnswerStreak()
+                queueAnswerFeedback(correct: false)
+            case .incorrect:
+                answer = nextAnswer
             case .expired:
+                session = current
                 finishAudioAndTimer()
-            default: break
+            case .ignored: break
             }
         } catch { configurationError = "The practice settings are invalid. End this session and check the ranges." }
+    }
+    private func queueKeyHaptic() {
+        guard feedbackPreferences.haptics else { return }
+        Task { [weak self] in
+            guard let self, phase == .running else { return }
+            feedback.keyTap(preferences: feedbackPreferences)
+        }
+    }
+    private func queueAnswerFeedback(correct: Bool, celebrate: Bool = false) {
+        let sessionID = session?.id
+        Task { [weak self] in
+            guard let self, phase == .running, session?.id == sessionID else { return }
+            feedback.playAnswer(correct: correct, preferences: feedbackPreferences)
+            if celebrate { feedback.play(.record, preferences: feedbackPreferences) }
+        }
+    }
+    private func queueQuestionSpeech() {
+        questionSpeechTask?.cancel()
+        questionSpeechTask = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            self?.speakNewQuestion()
+        }
+    }
+    private func breakAnswerStreak() {
+        guard answerStreak.current > 0 else { return }
+        answerStreak.breakStreak()
+        scheduleStreakSave()
+    }
+    private func scheduleStreakSave() {
+        guard streakSaveTask == nil else { return }
+        streakSaveTask = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            self?.persistStreak()
+        }
+    }
+    private func persistStreak() {
+        guard let pending = streakSaveTask else { return }
+        streakSaveTask = nil
+        pending.cancel()
+        if let data = try? JSONEncoder().encode(answerStreak) { archivedAnswerStreak = data }
     }
     func pause() {
         guard var current = session, current.phase == .running else { return }
@@ -377,6 +430,9 @@ final class PracticeModel: ObservableObject {
         remainingSeconds = current.displayedSeconds(at: now)
         timer?.invalidate()
         timer = nil
+        questionSpeechTask?.cancel()
+        feedback.endRound()
+        persistStreak()
         speech.stop()
         navigationFeedback()
     }
@@ -385,6 +441,7 @@ final class PracticeModel: ObservableObject {
         current.resume(at: now)
         session = current
         startTimer()
+        feedback.beginRound(preferences: feedbackPreferences)
         navigationFeedback()
         speakNewQuestion()
     }
@@ -403,10 +460,12 @@ final class PracticeModel: ObservableObject {
     }
     func repeatQuestion() {
         guard phase == .running else { return }
+        questionSpeechTask?.cancel()
         speechError = nil
         speakCurrentQuestion()
     }
     func automaticSpeechChanged() {
+        questionSpeechTask?.cancel()
         if preferences.automaticSpeech { speakNewQuestion() } else { speech.stop() }
     }
     func testVoice(identifier: String? = nil) {
@@ -487,6 +546,9 @@ final class PracticeModel: ObservableObject {
     private func finishAudioAndTimer() {
         timer?.invalidate()
         timer = nil
+        questionSpeechTask?.cancel()
+        feedback.endRound()
+        persistStreak()
         speech.stop()
         remainingSeconds = 0
         guard let current = session, current.phase == .finished,

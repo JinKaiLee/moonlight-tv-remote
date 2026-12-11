@@ -94,7 +94,7 @@ struct QuestionFlowView: View {
                     }
                     .frame(width: size.width, height: size.height)
                     .clipped()
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.20), value: index)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.10), value: index)
                 }
             }
         }

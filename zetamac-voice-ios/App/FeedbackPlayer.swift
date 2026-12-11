@@ -37,19 +37,30 @@ enum AppAudioSession {
     static func acquire(_ owner: String) throws {
         guard !owners.contains(owner) else { return }
         let next = owners.union([owner])
-        let audio = AVAudioSession.sharedInstance()
-        if next.contains("speech") || next.contains("openai-speech") {
-            try audio.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-        } else {
-            try audio.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+        if owners.isEmpty || usesSpeech(next) != usesSpeech(owners) {
+            try configure(speech: usesSpeech(next))
         }
-        try audio.setActive(true)
+        if owners.isEmpty { try AVAudioSession.sharedInstance().setActive(true) }
         owners = next
     }
     static func release(_ owner: String) {
-        owners.remove(owner)
+        let didUseSpeech = usesSpeech(owners)
+        guard owners.remove(owner) != nil else { return }
         if owners.isEmpty {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        } else if didUseSpeech, !usesSpeech(owners) {
+            try? configure(speech: false)
+        }
+    }
+    private static func usesSpeech(_ owners: Set<String>) -> Bool {
+        owners.contains("speech") || owners.contains("openai-speech")
+    }
+    private static func configure(speech: Bool) throws {
+        let audio = AVAudioSession.sharedInstance()
+        if speech {
+            try audio.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+        } else {
+            try audio.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
         }
     }
 }
@@ -64,6 +75,7 @@ final class FeedbackPlayer {
     private var players: [Cue: AVAudioPlayer] = [:]
     private var answerPlayers: [AnswerCue: AVAudioPlayer] = [:]
     private var releaseTask: Task<Void, Never>?
+    private var keepsAudioReady = false
     private let silent: Bool
     private let keyHaptic = UISelectionFeedbackGenerator()
     init(silent: Bool) {
@@ -86,6 +98,25 @@ final class FeedbackPlayer {
         }
     }
     deinit { releaseTask?.cancel() }
+    func beginRound(preferences: FeedbackPreferences) {
+        guard !silent else { return }
+        if preferences.haptics { keyHaptic.prepare() }
+        let answers = preferences.answers
+        let hasAnswerSound = (answers.correctSound != .off && answers.correctVolume > 0)
+            || (answers.wrongSound != .off && answers.wrongVolume > 0)
+        guard preferences.sounds, hasAnswerSound else { return }
+        do {
+            try AppAudioSession.acquire("effects")
+            releaseTask?.cancel()
+            releaseTask = nil
+            keepsAudioReady = true
+        } catch { return }
+    }
+    func endRound() {
+        guard keepsAudioReady else { return }
+        keepsAudioReady = false
+        scheduleReleaseForPlayingSounds()
+    }
     func keyTap(preferences: FeedbackPreferences) {
         guard !silent, preferences.haptics else { return }
         keyHaptic.selectionChanged()
@@ -118,6 +149,9 @@ final class FeedbackPlayer {
         player.currentTime = 0
         player.volume = Float(min(1, max(0, volume)))
         player.play()
+        if !keepsAudioReady { scheduleReleaseForPlayingSounds() }
+    }
+    private func scheduleReleaseForPlayingSounds() {
         let longestRemaining = (Array(players.values) + Array(answerPlayers.values))
             .filter(\.isPlaying).map { $0.duration - $0.currentTime }.max() ?? 0
         scheduleRelease(after: longestRemaining + 0.1)
