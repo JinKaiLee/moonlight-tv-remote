@@ -63,8 +63,16 @@ for attempt in {1..20}; do
 done
 [ "$status" = 401 ] || { cat "$output_dir/SpeechFixture.log"; exit 1; }
 
+ui_test_selection=()
+if [ "${ZETAMAC_KEYPAD_TESTS_ONLY:-0}" = 1 ]; then
+    ui_test_selection+=(
+        -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testRaisedCircularKeypadFastAnswersDeletionAndSavedHeight
+        -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testCustomKeypadPreviewUsesBothLayouts
+    )
+fi
 set +e
 xcodebuild test \
+    ${ui_test_selection[@]+"${ui_test_selection[@]}"} \
     -project ZetamacVoice.xcodeproj -scheme ZetamacVoice -configuration Debug \
     -sdk iphonesimulator -destination "id=$simulator_id" \
     -derivedDataPath "$derived" -resultBundlePath "$output_dir/UITests.xcresult" \

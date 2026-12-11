@@ -133,7 +133,7 @@ struct GameView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         ZStack {
-            if model.inputPreferences.style == .raised { ComfortablePracticeView() }
+            if model.inputPreferences.style != .system { ComfortablePracticeView() }
             else {
             VStack(spacing: 10) {
                 HStack {

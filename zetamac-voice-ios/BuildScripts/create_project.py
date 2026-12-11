@@ -53,8 +53,8 @@ common = {'CLANG_ENABLE_MODULES':'YES', 'IPHONEOS_DEPLOYMENT_TARGET':'17.0', 'SD
           'SWIFT_VERSION':'5.0', 'ENABLE_USER_SCRIPT_SANDBOXING':'YES', 'SWIFT_STRICT_CONCURRENCY':'targeted'}
 app = {'ASSETCATALOG_COMPILER_APPICON_NAME':'AppIcon', 'CODE_SIGN_STYLE':'Automatic',
        'ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES':'AppIconOcean AppIconViolet AppIconSunset AppIconMidnight',
-       'CURRENT_PROJECT_VERSION':'11', 'GENERATE_INFOPLIST_FILE':'NO', 'INFOPLIST_FILE':'App/Info.plist',
-       'LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks', 'MARKETING_VERSION':'1.8',
+       'CURRENT_PROJECT_VERSION':'12', 'GENERATE_INFOPLIST_FILE':'NO', 'INFOPLIST_FILE':'App/Info.plist',
+       'LD_RUNPATH_SEARCH_PATHS':'$(inherited) @executable_path/Frameworks', 'MARKETING_VERSION':'1.9',
        'PRODUCT_BUNDLE_IDENTIFIER':'app.zetamacvoice.practice', 'PRODUCT_NAME':'$(TARGET_NAME)',
        'SUPPORTED_PLATFORMS':'iphoneos iphonesimulator', 'SUPPORTS_MACCATALYST':'NO',
        'SWIFT_EMIT_LOC_STRINGS':'NO', 'TARGETED_DEVICE_FAMILY':'1'}

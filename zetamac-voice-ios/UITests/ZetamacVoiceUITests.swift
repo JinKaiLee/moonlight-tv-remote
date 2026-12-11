@@ -353,6 +353,29 @@ final class ZetamacVoiceUITests: XCTestCase {
         app.tabBars.buttons["Progress"].tap()
         screenshot(app, "Progress")
     }
+    func testCustomKeypadPreviewUsesBothLayouts() {
+        let app = launch()
+        app.buttons["openSettingsButton"].tap()
+        app.buttons["customizeKeypad"].tap()
+        let picker = app.segmentedControls["keypadEditorStyle"]
+        let preview = app.staticTexts["keypadPreviewDimensions"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 5))
+        picker.buttons["iOS-style"].tap()
+        let original = preview.label
+        let width = app.sliders["keypadSlider-keyWidth"]
+        XCTAssertTrue(width.isHittable)
+        width.adjust(toNormalizedSliderPosition: 0.15)
+        let adjusted = preview.label
+        XCTAssertNotEqual(adjusted, original)
+        picker.buttons["Raised circles"].tap()
+        XCTAssertNotEqual(preview.label, adjusted)
+        picker.buttons["iOS-style"].tap()
+        XCTAssertEqual(preview.label, adjusted)
+        app.buttons["keypadDigit-2"].tap()
+        expectLabel(app.staticTexts["keypadSample"], "2")
+        screenshot(app, "Custom-keypad-live-preview")
+    }
+
     func testRaisedCircularKeypadFastAnswersDeletionAndSavedHeight() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-ui-testing", "-reset-preferences", "-reset-history", "-single-question", "-two-digit-question", "-test-duration", "600"]

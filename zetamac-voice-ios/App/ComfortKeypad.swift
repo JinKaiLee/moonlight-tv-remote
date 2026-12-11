@@ -12,7 +12,9 @@ struct ComfortablePracticeView: View {
             // Score, progress bar, and answer field use 98 points including padding.
             let spaceAbove = max(180, 98 + Double(questionHeight) + (showRecord ? 18 : 0) + Double(spacingAboveKeys))
             let placement = KeypadPlacement(width: geometry.size.width, height: geometry.size.height,
-                                             elevation: model.inputPreferences.elevation, spaceAbove: spaceAbove)
+                                             elevation: model.inputPreferences.elevation, spaceAbove: spaceAbove,
+                                             style: model.inputPreferences.style,
+                                             dimensions: model.inputPreferences[model.inputPreferences.style])
             VStack(spacing: 0) {
                 HStack(alignment: .firstTextBaseline) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -51,7 +53,8 @@ struct ComfortablePracticeView: View {
                         .overlay(alignment: .bottom) { Capsule().fill(theme.accent.opacity(0.5)).frame(width: 100, height: 2) }
                 }.padding(.vertical, 2)
                 Spacer(minLength: spacingAboveKeys)
-                CircularAnswerKeypad(diameter: placement.diameter, columnGap: placement.columnGap, rowGap: placement.rowGap)
+                AnswerKeypad(placement: placement, style: model.inputPreferences.style,
+                             onDigit: model.pressDigit, onDelete: model.eraseDigit, onClear: model.clearAnswer)
                     .frame(width: placement.width, height: placement.height)
                 Color.clear.frame(height: placement.bottomGap)
             }.padding(.horizontal, 24)
@@ -75,53 +78,59 @@ struct ComfortablePracticeView: View {
     }
 }
 
-private struct CircularAnswerKeypad: View {
-    @EnvironmentObject private var model: PracticeModel
-    let diameter: Double
-    let columnGap: Double
-    let rowGap: Double
+struct AnswerKeypad: View {
+    let placement: KeypadPlacement
+    let style: AnswerKeypadStyle
+    let onDigit: (Int) -> Void
+    let onDelete: () -> Void
+    let onClear: () -> Void
+    private var keySize: Double { min(placement.diameter, placement.keyHeight) }
+    private var shape: AnyShape {
+        style == .raised ? AnyShape(Circle()) : AnyShape(RoundedRectangle(cornerRadius: 10))
+    }
     private let letters = ["", "", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ"]
     var body: some View {
-        VStack(spacing: rowGap) {
+        VStack(spacing: placement.rowGap) {
             ForEach(0..<3) { row in
-                HStack(spacing: columnGap) {
+                HStack(spacing: placement.columnGap) {
                     ForEach(1..<4) { column in digit(row * 3 + column) }
                 }
             }
-            HStack(spacing: columnGap) {
-                Color.clear.frame(width: diameter, height: diameter).accessibilityHidden(true)
+            HStack(spacing: placement.columnGap) {
+                Color.clear.frame(width: placement.diameter, height: placement.keyHeight).accessibilityHidden(true)
                 digit(0)
-                Button(action: model.eraseDigit) {
-                    Image(systemName: "delete.left").font(.system(size: diameter * 0.32, weight: .regular))
-                        .frame(width: diameter, height: diameter).contentShape(Circle())
-                }.buttonStyle(CircleKeyStyle()).accessibilityLabel("Delete last digit")
+                Button(action: onDelete) {
+                    Image(systemName: "delete.left").font(.system(size: max(1, keySize * 0.38)))
+                        .frame(width: placement.diameter, height: placement.keyHeight).contentShape(shape)
+                }.buttonStyle(AnswerKeyStyle(shape: shape)).accessibilityLabel("Delete last digit")
                     .accessibilityIdentifier("keypadDelete")
-                    .accessibilityAction(named: Text("Clear answer")) { model.clearAnswer() }
+                    .accessibilityAction(named: Text("Clear answer")) { onClear() }
             }
         }
     }
     private func digit(_ number: Int) -> some View {
-        Button { model.pressDigit(number) } label: {
+        Button { onDigit(number) } label: {
             VStack(spacing: 0) {
-                Text(String(number)).font(.system(size: diameter * 0.43, weight: .regular, design: .rounded))
+                Text(String(number)).font(.system(size: max(1, keySize * 0.46), weight: .regular, design: .rounded))
                 if number != 0 {
                     Text(letters[number].isEmpty ? " " : letters[number])
-                        .font(.system(size: max(8, diameter * 0.12), weight: .semibold)).tracking(2)
-                        .foregroundStyle(.secondary).frame(height: diameter * 0.16)
+                        .font(.system(size: max(1, keySize * 0.15), weight: .semibold)).tracking(1.5)
+                        .foregroundStyle(.secondary).frame(height: keySize * 0.18)
                 }
-            }.frame(width: diameter, height: diameter).contentShape(Circle())
-        }.buttonStyle(CircleKeyStyle()).accessibilityLabel(String(number))
+            }.frame(width: placement.diameter, height: placement.keyHeight).contentShape(shape)
+        }.buttonStyle(AnswerKeyStyle(shape: shape)).accessibilityLabel(String(number))
             .accessibilityIdentifier("keypadDigit-\(number)")
     }
 }
 
-private struct CircleKeyStyle: ButtonStyle {
+private struct AnswerKeyStyle: ButtonStyle {
     @Environment(\.appTheme) private var theme
+    let shape: AnyShape
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(.primary)
-            .background(theme.card, in: Circle())
-            .overlay { Circle().strokeBorder(Color.primary.opacity(configuration.isPressed ? 0.35 : 0.10), lineWidth: 1) }
-            .overlay { Circle().fill(theme.accent.opacity(configuration.isPressed ? 0.18 : 0)) }
+            .background(theme.card, in: shape)
+            .overlay { shape.stroke(Color.primary.opacity(configuration.isPressed ? 0.35 : 0.10), lineWidth: 1).allowsHitTesting(false) }
+            .overlay { shape.fill(theme.accent.opacity(configuration.isPressed ? 0.18 : 0)).allowsHitTesting(false) }
     }
 }

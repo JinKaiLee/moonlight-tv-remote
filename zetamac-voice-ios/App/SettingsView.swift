@@ -51,7 +51,12 @@ struct SettingsView: View {
                 Picker("Answer keypad", selection: $model.inputPreferences.style) {
                     ForEach(AnswerKeypadStyle.allCases) { style in Text(style.title).tag(style) }
                 }.pickerStyle(.segmented).accessibilityIdentifier("keypadStylePicker")
-                if model.inputPreferences.style == .raised {
+                NavigationLink {
+                    KeypadLayoutEditor(initialStyle: model.inputPreferences.style)
+                } label: {
+                    Label("Customize keypad", systemImage: "rectangle.and.pencil.and.ellipsis")
+                }.accessibilityIdentifier("customizeKeypad")
+                if model.inputPreferences.style == .raised && model.inputPreferences[.raised].bottomGap == nil {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Keypad height")
                         Slider(value: $model.inputPreferences.elevation, in: 0...1, step: 0.05)
@@ -60,7 +65,7 @@ struct SettingsView: View {
                     }
                 }
             } header: { Text("Keypad & comfort") }
-              footer: { Text("Raised circles place familiar, generously spaced keys nearer the middle of your iPhone. Your preferred height is saved automatically.") }
+              footer: { Text("Resize Raised circles and iOS-style independently. System uses Apple’s fixed-size keypad.") }
             Section {
                 Toggle("Automatic speech", isOn: $model.preferences.automaticSpeech)
                     .accessibilityIdentifier("settingsAutoSpeech")
@@ -149,6 +154,164 @@ struct SettingsView: View {
         .onAppear { model.navigationFeedback() }
         .onDisappear { model.stopVoicePreview() }
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { model.navigationFeedback(); dismiss() }.accessibilityIdentifier("settingsDone") } }
+    }
+}
+
+private struct KeypadLayoutEditor: View {
+    @Environment(\.appTheme) private var theme
+    @EnvironmentObject private var model: PracticeModel
+    @State private var style: AnswerKeypadStyle
+    @State private var fullSize = CGSize.zero
+
+    init(initialStyle: AnswerKeypadStyle) {
+        _style = State(initialValue: initialStyle == .raised ? .raised : .rectangular)
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let stored = model.inputPreferences[style]
+            let spaceAbove = max(180, 124 + Double(model.questionFlow.height(compact: true)))
+            let height = fullSize.width == geometry.size.width ? max(fullSize.height, geometry.size.height) : geometry.size.height
+            let placement = KeypadPlacement(width: geometry.size.width, height: height,
+                                            elevation: model.inputPreferences.elevation, spaceAbove: spaceAbove,
+                                            style: style, dimensions: stored)
+            VStack(spacing: 0) {
+                Picker("Preview keypad", selection: $style) {
+                    Text("Raised circles").tag(AnswerKeypadStyle.raised)
+                    Text("iOS-style").tag(AnswerKeypadStyle.rectangular)
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("keypadEditorStyle")
+                .padding(.horizontal, 20)
+                KeypadLivePreview(placement: placement, style: style)
+                    .padding(.horizontal, 20)
+                Form {
+                    Section {
+                        dimension(style == .raised ? "Key diameter" : "Key width", \.keyWidth,
+                                  actual: placement.diameter, range: 36...160, id: "keyWidth")
+                        if style == .rectangular {
+                            dimension("Key height", \.keyHeight, actual: placement.keyHeight, range: 36...100, id: "keyHeight")
+                        }
+                        dimension("Column gap", \.columnGap, actual: placement.columnGap, range: 0...50, id: "columnGap")
+                        dimension("Row gap", \.rowGap, actual: placement.rowGap, range: 0...50, id: "rowGap")
+                        dimension("Space below keypad", \.bottomGap, actual: placement.bottomGap, range: 64...340, id: "bottomGap")
+                    } footer: {
+                        Text("Enter a value in points or move a slider. The preview shows the size that fits on your screen. Each layout saves separately.")
+                    }
+                    Section {
+                        Button("Use this keypad") { model.inputPreferences.style = style }
+                            .disabled(model.inputPreferences.style == style)
+                            .accessibilityIdentifier("useCustomKeypad")
+                        Button("Reset this layout") { model.inputPreferences[style] = KeypadDimensions() }
+                    }
+                }.id(style)
+                    .scrollDismissesKeyboard(.interactively)
+                    .scrollContentBackground(.hidden)
+            }
+            .onChange(of: geometry.size, initial: true) { _, size in
+                if fullSize.width != size.width || fullSize.height < size.height { fullSize = size }
+            }
+        }
+        .background(theme.canvas)
+        .navigationTitle("Keypad layout")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func dimension(_ title: String, _ key: WritableKeyPath<KeypadDimensions, Int?>,
+                           actual: Double, range: ClosedRange<Int>, id: String) -> some View {
+        let saved = model.inputPreferences[style][keyPath: key]
+        let fallback = min(range.upperBound, max(range.lowerBound, Int(actual.rounded())))
+        return KeypadDimensionRow(title: title, range: range, id: id, value: Binding(
+            get: { model.inputPreferences[style][keyPath: key] ?? fallback },
+            set: { model.inputPreferences[style][keyPath: key] = $0 }
+        ), actual: actual, isCustom: saved != nil)
+    }
+}
+
+private struct KeypadLivePreview: View {
+    @Environment(\.appTheme) private var theme
+    let placement: KeypadPlacement
+    let style: AnswerKeypadStyle
+    @State private var sample = ""
+
+    var body: some View {
+        VStack(spacing: 3) {
+            HStack {
+                Text("Live preview").fontWeight(.semibold)
+                Spacer()
+                Text("\(placement.width, format: .number.precision(.fractionLength(0...1))) × \(placement.height, format: .number.precision(.fractionLength(0...1))) pt")
+                    .foregroundStyle(.secondary).monospacedDigit()
+                    .accessibilityIdentifier("keypadPreviewDimensions")
+            }.font(.caption)
+            GeometryReader { geometry in
+                let scale = min(0.57, geometry.size.width / max(1, placement.width),
+                                geometry.size.height / max(1, placement.height + placement.bottomGap))
+                AnswerKeypad(placement: placement, style: style, onDigit: { digit in
+                    if sample.count < 8 { sample.append(String(digit)) }
+                }, onDelete: {
+                    if !sample.isEmpty { sample.removeLast() }
+                }, onClear: { sample = "" })
+                .scaleEffect(scale)
+                .position(x: geometry.size.width / 2,
+                          y: geometry.size.height - (placement.bottomGap + placement.height / 2) * scale)
+            }.frame(height: 164).clipped()
+            Text(sample.isEmpty ? "Tap the preview to try the keys" : sample)
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                .lineLimit(1).accessibilityIdentifier("keypadSample")
+        }
+        .padding(10)
+        .background(theme.card.opacity(0.65), in: RoundedRectangle(cornerRadius: 16))
+        .padding(.vertical, 7)
+    }
+}
+
+private struct KeypadDimensionRow: View {
+    let title: String
+    let range: ClosedRange<Int>
+    let id: String
+    @Binding var value: Int
+    let actual: Double
+    let isCustom: Bool
+    @FocusState private var typing: Bool
+    @State private var draft = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title)
+                Spacer()
+                TextField(title, text: $draft, prompt: Text(String(value)))
+                    .keyboardType(.numbersAndPunctuation).submitLabel(.done).focused($typing)
+                    .multilineTextAlignment(.trailing).monospacedDigit().frame(width: 62)
+                    .accessibilityIdentifier("keypadValue-\(id)")
+                    .onChange(of: typing) { _, isTyping in
+                        if isTyping { draft = "" }
+                        else { commit(); draft = "" }
+                    }
+                    .onChange(of: draft) { _, input in
+                        if typing, let number = Int(input), range.contains(number) { value = number }
+                    }
+                    .onSubmit { typing = false }
+                Text("pt").foregroundStyle(.secondary)
+            }
+            Slider(value: Binding(get: { Double(value) }, set: {
+                typing = false
+                draft = ""
+                value = Int($0.rounded())
+            }), in: Double(range.lowerBound)...Double(range.upperBound), step: 1)
+            .accessibilityLabel(title)
+            .accessibilityIdentifier("keypadSlider-\(id)")
+            if isCustom && abs(Double(value) - actual) > 0.5 {
+                Text("Fits at \(actual, format: .number.precision(.fractionLength(0...1))) pt")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func commit() {
+        if let number = Int(draft) {
+            value = min(range.upperBound, max(range.lowerBound, number))
+        }
     }
 }
 

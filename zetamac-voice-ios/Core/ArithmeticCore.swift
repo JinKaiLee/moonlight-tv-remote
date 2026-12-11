@@ -32,27 +32,76 @@ struct InstalledVoice: Identifiable, Equatable {
 }
 
 public enum AnswerKeypadStyle: String, Codable, CaseIterable, Identifiable, Sendable {
-    case raised, system
+    case raised, rectangular, system
     public var id: String { rawValue }
-    public var title: String { self == .raised ? "Raised circles" : "iOS keypad" }
+    public var title: String {
+        switch self {
+        case .raised: return "Raised circles"
+        case .rectangular: return "iOS-style"
+        case .system: return "System"
+        }
+    }
+}
+
+public struct KeypadDimensions: Codable, Equatable, Sendable {
+    public var keyWidth: Int?
+    public var keyHeight: Int?
+    public var columnGap: Int?
+    public var rowGap: Int?
+    public var bottomGap: Int?
+    public init() {}
 }
 
 public struct AnswerInputPreferences: Codable, Equatable, Sendable {
     public var style = AnswerKeypadStyle.raised
     public var elevation = 0.95
+    public var circles: KeypadDimensions?
+    public var rectangles: KeypadDimensions?
     public init() {}
+
+    public subscript(style: AnswerKeypadStyle) -> KeypadDimensions {
+        get { (style == .rectangular ? rectangles : circles) ?? KeypadDimensions() }
+        set {
+            if style == .rectangular { rectangles = newValue }
+            else { circles = newValue }
+        }
+    }
 }
 
 // Protect the question and bottom controls while positioning the keys higher.
 public struct KeypadPlacement: Equatable, Sendable {
     public let diameter: Double
+    public let keyHeight: Double
     public let columnGap: Double
     public let rowGap: Double
     public let bottomGap: Double
     public var width: Double { diameter * 3 + columnGap * 2 }
-    public var height: Double { diameter * 4 + rowGap * 3 }
-    public init(width: Double, height: Double, elevation: Double, spaceAbove: Double = 180) {
+    public var height: Double { keyHeight * 4 + rowGap * 3 }
+    public init(width: Double, height: Double, elevation: Double, spaceAbove: Double = 180,
+                style: AnswerKeypadStyle = .raised, dimensions: KeypadDimensions = KeypadDimensions()) {
+        if style == .rectangular || dimensions != KeypadDimensions() {
+            let rectangle = style == .rectangular
+            let contentWidth = max(0, width - 48)
+            let contentHeight = max(0, height - spaceAbove - 64)
+            let defaultCircle = min(76, max(44, (width - 100) / 3), max(44, (height - 320) / 4))
+            let defaultColumn = rectangle ? 6 : min(26, max(12, (width - 32 - defaultCircle * 3) / 2))
+            let defaultRow: Double = rectangle ? 6 : (defaultCircle >= 68 ? 20 : 10)
+            columnGap = min(max(0, Double(dimensions.columnGap ?? Int(defaultColumn))), max(0, (contentWidth - 108) / 2))
+            rowGap = min(max(0, Double(dimensions.rowGap ?? Int(defaultRow))), max(0, (contentHeight - 144) / 3))
+            let maxWidth = max(0, (contentWidth - 2 * columnGap) / 3)
+            let maxHeight = max(0, (contentHeight - 3 * rowGap) / 4)
+            let desiredWidth = dimensions.keyWidth.map(Double.init) ?? (rectangle ? maxWidth : defaultCircle)
+            diameter = min(max(1, desiredWidth), maxWidth, rectangle ? maxWidth : maxHeight)
+            keyHeight = rectangle ? min(max(1, Double(dimensions.keyHeight ?? 52)), maxHeight) : diameter
+            let highest = max(0, height - spaceAbove - (keyHeight * 4 + rowGap * 3))
+            let lowest = min(rectangle ? 72 : 80, highest)
+            let amount = elevation.isFinite ? min(1, max(0, elevation)) : 0.95
+            let automaticBottom = rectangle ? lowest : lowest + (highest - lowest) * amount
+            bottomGap = min(highest, max(64, dimensions.bottomGap.map(Double.init) ?? automaticBottom))
+            return
+        }
         diameter = min(76, max(44, (width - 100) / 3), max(44, (height - 320) / 4))
+        keyHeight = diameter
         columnGap = min(26, max(12, (width - 32 - diameter * 3) / 2))
         rowGap = diameter >= 68 ? 20 : 10
         let keypadHeight = diameter * 4 + rowGap * 3

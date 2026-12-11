@@ -2,7 +2,7 @@ name: Build Zetamac Voice for iPhone
 on:
   workflow_dispatch:
   push:
-    branches: [zetamac-voice-ios-v1]
+    branches: [zetamac-voice-ios-v1, zetamac-keypad-layout]
     paths:
       - 'zetamac-voice-ios/**'
       - '.github/workflows/build-zetamac-voice.yml'
@@ -23,6 +23,8 @@ jobs:
           persist-credentials: false
       - name: Check Xcode, test on iPhone 14 Pro and build ARM64 IPA
         shell: bash
+        env:
+          ZETAMAC_KEYPAD_TESTS_ONLY: ${{ github.ref_name == 'zetamac-keypad-layout' && '1' || '0' }}
         run: bash zetamac-voice-ios/BuildScripts/build-ios.sh "$GITHUB_WORKSPACE/out-ios"
       - name: Save iPhone IPA and source
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

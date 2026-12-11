@@ -52,6 +52,34 @@ final class ArithmeticCoreTests: XCTestCase {
         let saved = try JSONEncoder().encode(preferences)
         XCTAssertEqual(try JSONDecoder().decode(AnswerInputPreferences.self, from: saved), preferences)
     }
+    func testCustomKeypadFitsExactDimensionsAndSavesBothLayouts() throws {
+        let older = Data(#"{"style":"system","elevation":0.2}"#.utf8)
+        var preferences = try JSONDecoder().decode(AnswerInputPreferences.self, from: older)
+        XCTAssertEqual(preferences.style, .system)
+        XCTAssertEqual(preferences.elevation, 0.2)
+        XCTAssertEqual(preferences[.raised], KeypadDimensions())
+        preferences[.raised].keyWidth = 62
+        preferences[.rectangular].keyWidth = 96
+        preferences[.rectangular].keyHeight = 50
+        preferences[.rectangular].columnGap = 8
+        preferences[.rectangular].rowGap = 7
+        preferences[.rectangular].bottomGap = 100
+        let saved = try JSONEncoder().encode(preferences)
+        XCTAssertEqual(try JSONDecoder().decode(AnswerInputPreferences.self, from: saved), preferences)
+        let circle = KeypadPlacement(width: 393, height: 700, elevation: 0.5,
+                                     dimensions: preferences[.raised])
+        XCTAssertEqual(circle.diameter, 62)
+        XCTAssertEqual(circle.keyHeight, 62)
+        let rectangle = KeypadPlacement(width: 393, height: 700, elevation: 0.5,
+                                        style: .rectangular, dimensions: preferences[.rectangular])
+        XCTAssertEqual(rectangle.width, 304)
+        XCTAssertEqual(rectangle.height, 221)
+        XCTAssertEqual(rectangle.bottomGap, 100)
+        let compact = KeypadPlacement(width: 320, height: 454, elevation: 1, spaceAbove: 218,
+                                      style: .rectangular, dimensions: preferences[.rectangular])
+        XCTAssertLessThanOrEqual(compact.width, 272)
+        XCTAssertLessThanOrEqual(compact.height + compact.bottomGap + 218, 454)
+    }
     func testEveryOperationHonorsItsRangesAndEquation() throws {
         var random = SeededRandom()
         for operation in MathOperation.allCases {
