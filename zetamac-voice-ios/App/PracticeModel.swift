@@ -84,6 +84,8 @@ final class PracticeModel: ObservableObject {
             archivedFocusFacts = Data()
             UserDefaults.standard.removeObject(forKey: "zetamac.adaptive.selected-only")
             UserDefaults.standard.removeObject(forKey: "zetamac.adaptive.ranking")
+            UserDefaults.standard.removeObject(forKey: "zetamac.adaptive.duration")
+            UserDefaults.standard.removeObject(forKey: "zetamac.duration.control")
             archivedTheme = Data()
             archivedQuestionFlow = Data()
             archivedNaturalVoice = NaturalVoice.voiceOne.rawValue
@@ -197,7 +199,7 @@ final class PracticeModel: ObservableObject {
     }
     var phase: SessionPhase { session?.phase ?? .ready }
     var score: Int { session?.score ?? 0 }
-    var countdown: String { String(format: "%d:%02d", remainingSeconds / 60, remainingSeconds % 60) }
+    var countdown: String { practiceTimerText(remainingSeconds) }
     var currentBest: Int? { archive.best(for: preferences) }
     var currentRecord: GameRecord? { guard let id = session?.id else { return nil }; return archive.games.first { $0.id == id } }
     func navigationFeedback() { feedback.play(.navigation, preferences: feedbackPreferences) }
@@ -213,19 +215,40 @@ final class PracticeModel: ObservableObject {
         updateAnswer(String(answer.dropLast()))
     }
     func clearAnswer() { updateAnswer("") }
-    func focusFrequency(for question: ArithmeticQuestion) -> ReviewFrequency? {
-        focusFacts.first { $0.question == question }?.frequency
+    var includedFocusFacts: [FocusFact] { focusFacts.filter(\.isIncluded) }
+
+    func focusFact(for question: ArithmeticQuestion) -> FocusFact? {
+        focusFacts.first { $0.question == question }
     }
     func setFocus(_ question: ArithmeticQuestion, frequency: ReviewFrequency?) {
         if let index = focusFacts.firstIndex(where: { $0.question == question }) {
-            if let frequency { focusFacts[index].frequency = frequency }
-            else { focusFacts.remove(at: index) }
+            if let frequency {
+                var fact = focusFacts[index]
+                fact.frequency = frequency
+                fact.customTurns = nil
+                focusFacts[index] = fact
+            } else { focusFacts.remove(at: index) }
         } else if let frequency {
             focusFacts.append(FocusFact(question: question, frequency: frequency))
         }
     }
     func toggleFocus(_ question: ArithmeticQuestion) {
-        setFocus(question, frequency: focusFrequency(for: question) == nil ? .regular : nil)
+        setFocus(question, frequency: focusFact(for: question) == nil ? .regular : nil)
+    }
+    func setFocusTurns(_ turns: Int, for question: ArithmeticQuestion) {
+        guard let index = focusFacts.firstIndex(where: { $0.question == question }) else { return }
+        focusFacts[index].customTurns = min(20, max(1, turns))
+    }
+    func setFocusIncluded(_ included: Bool, for question: ArithmeticQuestion) {
+        guard let index = focusFacts.firstIndex(where: { $0.question == question }) else { return }
+        focusFacts[index].excludedFromSelectedDrill = included ? nil : true
+    }
+    func setAllFocusIncluded(_ included: Bool) {
+        focusFacts = focusFacts.map { fact in
+            var updated = fact
+            updated.excludedFromSelectedDrill = included ? nil : true
+            return updated
+        }
     }
     func practiceAgain(_ game: GameRecord) {
         if let goal = game.adaptiveGoalSeconds {
@@ -255,7 +278,7 @@ final class PracticeModel: ObservableObject {
         var plan = AdaptiveTrainingPlan()
         plan.ranking = ranking
         plan.selectedOnly = selection != nil
-        plan.facts = selection ?? focusFacts
+        plan.facts = selection ?? includedFocusFacts
         startSession(selected, goal: goal, plan: plan)
     }
     private func startSession(_ settings: PracticePreferences, goal: Double? = nil, plan: AdaptiveTrainingPlan? = nil) {

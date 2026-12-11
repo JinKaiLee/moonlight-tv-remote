@@ -42,6 +42,7 @@ private struct AdaptivePracticeView: View {
         let games = model.archive.recentGames(for: operation)
         let facts = GameArchive.rankedFacts(in: games, operation: operation, goal: goal, ranking: ranking)
         let rule = model.preferences.rules.first { $0.operation == operation }
+        let selected = model.includedFocusFacts
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -60,59 +61,78 @@ private struct AdaptivePracticeView: View {
                         if let rule { Text("Number ranges \(rule.summary)").font(.caption).foregroundStyle(.secondary) }
                     }
                     NavigationLink {
-                        FocusLibraryView(initialOperation: operation, goal: goal)
+                        FocusLibraryView(initialOperation: operation, duration: duration, goal: goal)
                     } label: {
-                        Label("Focus list · \(model.focusFacts.count) selected", systemImage: "bookmark")
+                        Label("Focus list · \(selected.count) selected", systemImage: "bookmark")
                     }.accessibilityIdentifier("focusLibrary")
                     if selectedOnly {
-                        Text("Draws only from your focus list, across the operations you picked.")
+                        Text(selected.isEmpty ? "Check the questions you want in your Focus list."
+                             : "Only the checked questions in your Focus list appear.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Picker("Duration", selection: $duration) {
-                        Text("30 sec").tag(30); Text("1 min").tag(60); Text("2 min").tag(120)
-                    }.pickerStyle(.segmented)
+                    PracticeDurationControl(seconds: $duration)
                     Picker("Goal per answer", selection: $goal) {
+                        Text("0.80 seconds").tag(0.8)
                         Text("1.00 seconds").tag(1.0)
                         Text("1.25 seconds").tag(1.25)
                         Text("1.50 seconds").tag(1.5)
                     }.accessibilityIdentifier("adaptiveGoal")
                     Button {
                         model.startAdaptive(operation: operation, duration: duration, goal: goal, ranking: ranking,
-                                            only: selectedOnly ? model.focusFacts : nil)
+                                            only: selectedOnly ? selected : nil)
                     } label: {
                         Label(selectedOnly ? "Start selected drill" : "Start adaptive practice", systemImage: "arrow.right")
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 8)
                     }.buttonStyle(.borderedProminent)
-                        .disabled(selectedOnly ? model.focusFacts.isEmpty : rule == nil || rule?.validationMessage != nil)
+                        .disabled(selectedOnly ? selected.isEmpty : rule == nil || rule?.validationMessage != nil)
                         .accessibilityIdentifier("startAdaptiveButton")
                     if let error = (selectedOnly ? nil : rule?.validationMessage) ?? model.configurationError {
                         Text(error).font(.caption).foregroundStyle(.red)
                     }
                 }.practiceCard()
-                VStack(alignment: .leading, spacing: 12) {
-                    Label("Questions to work on", systemImage: "target").font(.headline).foregroundStyle(theme.accent)
-                    Picker("Rank by", selection: $ranking) {
-                        ForEach(AdaptiveRanking.allCases) { Text($0.title).tag($0) }
-                    }.accessibilityIdentifier("adaptiveRank")
-                    if facts.isEmpty {
-                        Text("Missed questions and answers above your goal will appear here.")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    ForEach(facts.prefix(6)) { FocusFactRow(question: $0.question, performance: $0) }
-                    if !facts.isEmpty {
-                        Button("Drill the top \(min(10, facts.count)) only") {
-                            let selection = facts.prefix(10).map {
-                                FocusFact(question: $0.question, frequency: model.focusFrequency(for: $0.question) ?? .regular)
-                            }
-                            model.startAdaptive(operation: operation, duration: duration, goal: goal, ranking: ranking, only: selection)
-                        }.buttonStyle(.bordered)
-                    }
-                    Text("From your last 12 sessions with \(operation.title.lowercased()). Stuck ranks questions you left unsolved first.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }.practiceCard()
+                RankedDrillCard(operation: operation, facts: facts, duration: duration, goal: goal, ranking: $ranking)
             }.padding(22)
         }.background(theme.canvas).navigationTitle("Adaptive").navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct RankedDrillCard: View {
+    @Environment(\.appTheme) private var theme
+    @EnvironmentObject private var model: PracticeModel
+    let operation: MathOperation
+    let facts: [QuestionPerformance]
+    let duration: Int
+    let goal: Double
+    @Binding var ranking: AdaptiveRanking
+    @AppStorage("zetamac.adaptive.top-count") private var topCount = 5
+
+    var body: some View {
+        let count = min(max(1, topCount), facts.count)
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Questions to work on", systemImage: "target").font(.headline).foregroundStyle(theme.accent)
+            Picker("Rank by", selection: $ranking) {
+                ForEach(AdaptiveRanking.allCases) { Text($0.title).tag($0) }
+            }.accessibilityIdentifier("adaptiveRank")
+            Text(ranking.detail).font(.caption).foregroundStyle(.secondary)
+            if facts.isEmpty {
+                Text("Missed questions and answers above your goal will appear here.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Picker("Drill size", selection: $topCount) {
+                    ForEach([1, 3, 5, 10, 20], id: \.self) { Text("\($0)").tag($0) }
+                }.pickerStyle(.segmented)
+                Button("Drill the top \(count) only") {
+                    let selection = facts.prefix(count).map { performance in
+                        var fact = model.focusFact(for: performance.question) ?? FocusFact(question: performance.question)
+                        fact.excludedFromSelectedDrill = nil
+                        return fact
+                    }
+                    model.startAdaptive(operation: operation, duration: duration, goal: goal, ranking: ranking, only: selection)
+                }.buttonStyle(.bordered)
+                ForEach(facts.prefix(count)) { FocusFactRow(question: $0.question, performance: $0) }
+            }
+        }.practiceCard().accessibilityIdentifier("strugglingFacts")
     }
 }
 
@@ -122,16 +142,19 @@ private struct FocusLibraryView: View {
     @State private var operation: MathOperation
     @State private var query = ""
     @State private var adding = false
+    let duration: Int
     let goal: Double
 
-    init(initialOperation: MathOperation, goal: Double) {
+    init(initialOperation: MathOperation, duration: Int, goal: Double) {
         _operation = State(initialValue: initialOperation)
+        self.duration = duration
         self.goal = goal
     }
 
     var body: some View {
-        let games = model.archive.recentGames(for: operation)
-        let ranked = GameArchive.rankedFacts(in: games, operation: operation, goal: goal, ranking: ranking, includeAll: true)
+        let ranked = GameArchive.rankedFacts(in: model.archive.recentGames(for: operation), operation: operation,
+                                            goal: goal, ranking: ranking, includeAll: true)
+        let selected = model.includedFocusFacts
         let marked = Set(model.focusFacts.map(\.question))
         List {
             Section {
@@ -139,11 +162,21 @@ private struct FocusLibraryView: View {
                     Text("Bookmark a question below, or add one by hand.")
                         .foregroundStyle(.secondary)
                 }
-                ForEach(model.focusFacts.filter { matches($0.question) }) { fact in
-                    FocusFactRow(question: fact.question, performance: ranked.first { $0.question == fact.question })
+                if !model.focusFacts.isEmpty {
+                    Button("Start selected drill (\(selected.count))", systemImage: "play.fill") {
+                        model.startAdaptive(operation: operation, duration: duration, goal: goal, ranking: ranking, only: selected)
+                    }.disabled(selected.isEmpty)
+                    Menu("Select questions", systemImage: "checklist") {
+                        Button("Select all \(model.focusFacts.count)") { model.setAllFocusIncluded(true) }
+                        Button("Deselect all") { model.setAllFocusIncluded(false) }
+                    }
                 }
-            } header: { Text("Selected · \(model.focusFacts.count)") }
-              footer: { Text("In Selected only, Least, Normal, More, and Most get about 1, 2, 3, and 5 turns per cycle. Tap a bookmark again to remove the question.") }
+                ForEach(model.focusFacts.filter { matches($0.question) }) { fact in
+                    FocusFactRow(question: fact.question, performance: ranked.first { $0.question == fact.question },
+                                 allowsSelection: true)
+                }
+            } header: { Text("Saved questions · \(selected.count) selected") }
+              footer: { Text("Check any subset to drill. Unchecking keeps the question and its repeat setting saved. Tap its repeat setting to choose a preset or enter 1–20 turns per cycle.") }
             Section {
                 OperationPicker(operation: $operation)
                 Picker("Rank by", selection: $ranking) {
@@ -171,7 +204,9 @@ private struct FocusLibraryView: View {
     }
 
     private func matches(_ question: ArithmeticQuestion) -> Bool {
-        let normalized = query.replacingOccurrences(of: " ", with: "")
+        let normalized = query.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "*", with: "×")
+            .replacingOccurrences(of: "x", with: "×").replacingOccurrences(of: "/", with: "÷")
+            .replacingOccurrences(of: "-", with: "−")
         return normalized.isEmpty || question.displayText.replacingOccurrences(of: " ", with: "").contains(normalized)
             || question.spokenText.localizedCaseInsensitiveContains(query)
     }
@@ -179,12 +214,25 @@ private struct FocusLibraryView: View {
 
 private struct FocusFactRow: View {
     @EnvironmentObject private var model: PracticeModel
+    @State private var showingTurns = false
+    @State private var customTurns = 2
     let question: ArithmeticQuestion
     let performance: QuestionPerformance?
+    var allowsSelection = false
 
     var body: some View {
-        let frequency = model.focusFrequency(for: question)
+        let fact = model.focusFact(for: question)
         HStack {
+            if allowsSelection, let fact {
+                Button {
+                    model.setFocusIncluded(!fact.isIncluded, for: question)
+                } label: {
+                    Image(systemName: fact.isIncluded ? "checkmark.circle.fill" : "circle")
+                        .font(.title3).frame(minWidth: 44, minHeight: 44)
+                }.buttonStyle(.borderless)
+                    .accessibilityLabel("Include \(question.spokenText) in drill")
+                    .accessibilityValue(fact.isIncluded ? "Selected" : "Excluded")
+            }
             VStack(alignment: .leading, spacing: 3) {
                 Text(question.displayText).font(.headline.monospacedDigit())
                 if let performance {
@@ -192,31 +240,56 @@ private struct FocusFactRow: View {
                 }
             }
             Spacer(minLength: 8)
-            if let frequency {
+            if let fact {
                 Menu {
                     ForEach(ReviewFrequency.allCases) { setting in
                         Button {
                             model.setFocus(question, frequency: setting)
                         } label: {
-                            if setting == frequency { Label(setting.title, systemImage: "checkmark") }
+                            if fact.customTurns == nil, setting == fact.frequency { Label(setting.title, systemImage: "checkmark") }
                             else { Text(setting.title) }
                         }
                     }
+                    Button("Custom turns…", systemImage: "slider.horizontal.3") {
+                        customTurns = fact.turns
+                        showingTurns = true
+                    }
+                    if allowsSelection {
+                        Button(role: .destructive) {
+                            model.setFocus(question, frequency: nil)
+                        } label: {
+                            Label("Remove bookmark", systemImage: "bookmark.slash")
+                        }
+                    }
                 } label: {
-                    Label(frequency.title, systemImage: "arrow.clockwise").font(.caption.weight(.semibold))
-                }.accessibilityLabel("Repeat frequency for \(question.spokenText), \(frequency.title)")
+                    Label(fact.customTurns == nil ? fact.frequency.title : "\(fact.turns) turns", systemImage: "arrow.clockwise")
+                        .font(.caption.weight(.semibold))
+                }.accessibilityLabel("Repeat frequency for \(question.spokenText), \(fact.turns) turns")
             }
-            Button { model.toggleFocus(question) } label: {
-                Image(systemName: frequency == nil ? "bookmark" : "bookmark.fill")
-                    .frame(minWidth: 44, minHeight: 44)
-            }.buttonStyle(.borderless)
-                .accessibilityLabel(frequency == nil ? "Select \(question.spokenText)" : "Remove \(question.spokenText)")
+            if !allowsSelection {
+                Button { model.toggleFocus(question) } label: {
+                    Image(systemName: fact == nil ? "bookmark" : "bookmark.fill")
+                        .frame(minWidth: 44, minHeight: 44)
+                }.buttonStyle(.borderless)
+                    .accessibilityLabel(fact == nil ? "Save \(question.spokenText)" : "Remove \(question.spokenText)")
+            }
+        }.popover(isPresented: $showingTurns) {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Repeat \(question.displayText)").font(.headline)
+                Stepper("\(customTurns) turns per cycle", value: $customTurns, in: 1...20)
+                Button("Save") {
+                    model.setFocusTurns(customTurns, for: question)
+                    showingTurns = false
+                }.buttonStyle(.borderedProminent)
+            }.padding(20).frame(minWidth: 270).presentationCompactAdaptation(.popover)
         }
     }
 
     private func statLine(_ value: QuestionPerformance) -> String {
         var parts = ["\(value.misses) missed", "\(value.unsolved) unsolved"]
         if let average = value.averageSeconds { parts.insert("\(secondsText(average)) avg", at: 0) }
+        if value.slow > 0 { parts.append("\(value.slow) over goal") }
+        if let accuracy = value.firstTryRate { parts.append("\(Int((accuracy * 100).rounded()))% first try") }
         return parts.joined(separator: " · ")
     }
 }
@@ -275,35 +348,6 @@ private struct OperationPicker: View {
     }
 }
 
-private struct StrugglingFactsCard: View {
-    @Environment(\.appTheme) private var theme
-    let facts: [QuestionPerformance]
-    let detail: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Questions to work on", systemImage: "target").font(.headline).foregroundStyle(theme.accent)
-            if facts.isEmpty {
-                Text("Missed questions and answers above your goal will appear here.")
-                    .font(.subheadline).foregroundStyle(.secondary)
-            } else {
-                ForEach(facts.prefix(6)) { fact in
-                    HStack {
-                        Text(fact.question.displayText).font(.headline.monospacedDigit())
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 3) {
-                            if let average = fact.averageSeconds {
-                                Text("\(secondsText(average)) avg · \(fact.solved) solved")
-                            }
-                            if fact.misses > 0 { Text("\(fact.misses) missed") }
-                        }.font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            Text(detail).font(.caption2).foregroundStyle(.secondary)
-        }.practiceCard().accessibilityIdentifier("strugglingFacts")
-    }
-}
-
 private func secondsText(_ seconds: Double) -> String { String(format: "%.2fs", seconds) }
 
 struct SpeedMetrics: View {
@@ -321,6 +365,10 @@ struct SpeedMetrics: View {
             HStack {
                 Metric(value: percentage(summary.atGoal, of: summary.answers), title: "At or below \(secondsText(goal))")
                 Metric(value: percentage(summary.firstTry, of: summary.tracked), title: "Correct first try")
+            }
+            HStack {
+                Metric(value: percentage(summary.cleanAtGoal, of: summary.tracked), title: "First try within goal")
+                Metric(value: summary.slowEnd.map(secondsText) ?? "—", title: "90% solved within")
             }
         }
     }
@@ -410,8 +458,23 @@ private struct ScorePoint: Identifiable {
 struct StatisticsView: View {
     @Environment(\.appTheme) private var theme
     @EnvironmentObject private var model: PracticeModel
-    @State private var operation = MathOperation.addition
-    @State private var adaptive = false
+    @AppStorage("zetamac.progress.operation") private var operation = MathOperation.addition
+    @AppStorage("zetamac.progress.source") private var source = ProgressSource.classic
+    @AppStorage("zetamac.progress.session-count") private var sessionCount = 12
+    @AppStorage("zetamac.adaptive.goal") private var goal = 1.0
+    @AppStorage("zetamac.adaptive.duration") private var duration = 30
+    @AppStorage("zetamac.adaptive.ranking") private var ranking = AdaptiveRanking.mixed
+
+    private enum ProgressSource: String {
+        case classic, adaptive, both
+        var adaptiveFilter: Bool? {
+            switch self {
+            case .classic: return false
+            case .adaptive: return true
+            case .both: return nil
+            }
+        }
+    }
     private var matching: [GameRecord] {
         model.archive.games.filter { !$0.isAdaptive && $0.preferences.challengeKey == model.preferences.challengeKey }
     }
@@ -421,17 +484,25 @@ struct StatisticsView: View {
         }
     }
     var body: some View {
+        let games = model.archive.recentGames(for: operation, adaptive: source.adaptiveFilter, limit: sessionCount)
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 12) {
                     Label("Speed breakdown", systemImage: "stopwatch").font(.headline).foregroundStyle(theme.accent)
                     OperationPicker(operation: $operation)
-                    Picker("Session type", selection: $adaptive) {
-                        Text("Classic").tag(false)
-                        Text("Adaptive").tag(true)
+                    Picker("Session type", selection: $source) {
+                        Text("Classic").tag(ProgressSource.classic)
+                        Text("Adaptive").tag(ProgressSource.adaptive)
+                        Text("Both").tag(ProgressSource.both)
                     }.pickerStyle(.segmented)
+                    Picker("Session window", selection: $sessionCount) {
+                        ForEach([6, 12, 30], id: \.self) { Text("Last \($0)").tag($0) }
+                    }
                 }.practiceCard()
-                OperationProgress(games: model.archive.recentGames(for: operation, adaptive: adaptive), operation: operation)
+                OperationProgress(games: games, operation: operation, goal: goal)
+                RankedDrillCard(operation: operation,
+                                facts: GameArchive.rankedFacts(in: games, operation: operation, goal: goal, ranking: ranking),
+                                duration: duration, goal: goal, ranking: $ranking)
                 HStack {
                     Metric(value: String(model.archive.games.count), title: "Sessions")
                     Metric(value: String(model.archive.totalAnswers), title: "Solved")
@@ -484,7 +555,7 @@ private struct OperationProgress: View {
     @Environment(\.appTheme) private var theme
     let games: [GameRecord]
     let operation: MathOperation
-    private let goal = 1.0
+    let goal: Double
 
     var body: some View {
         let solved = games.flatMap(\.questions).filter { $0.question.operation == operation }
@@ -494,21 +565,46 @@ private struct OperationProgress: View {
             VStack(alignment: .leading, spacing: 12) {
                 SpeedMetrics(summary: summary, goal: goal)
                 if let average = summary.average {
-                    Text(average <= goal ? "Your average is at or below one second."
-                         : "You’re \(secondsText(average - goal)) above your one-second goal.")
+                    Text(average <= goal ? "Your average is at or below your \(secondsText(goal)) goal."
+                         : "Your average is \(secondsText(average - goal)) above your \(secondsText(goal)) goal.")
                         .font(.subheadline.weight(.medium))
+                    if let slowEnd = summary.slowEnd, summary.answers >= 10, slowEnd > goal * 2 {
+                        Text("Try a Slowest answers drill. Your harder questions are taking more than twice your goal time.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if summary.tracked >= 10, summary.firstTry < summary.tracked {
+                        Text("Try a Most missed drill to build first-try accuracy.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if let comparison = recentComparison {
+                        Text(comparison).font(.caption.weight(.medium))
+                    }
                     speedChart
                 } else {
                     Text("Solve a few \(operation.title.lowercased()) questions to see your speed here.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
-                Text("\(summary.answers) solved across your last \(games.count) matching sessions. First-try accuracy uses questions with recorded attempts.")
+                Text("\(summary.answers) solved · \(summary.unsolved) skipped or left unsolved · \(games.count) sessions")
                     .font(.caption2).foregroundStyle(.secondary)
             }.practiceCard().accessibilityIdentifier("speedBreakdown")
             if operation == .addition, !solved.isEmpty { AdditionBreakdown(questions: solved, goal: goal) }
-            StrugglingFactsCard(facts: GameArchive.strugglingFacts(in: games, operation: operation, goal: goal),
-                                detail: "Sorted by misses, then average time. Misses include skipped questions.")
         }
+    }
+
+    private var recentComparison: String? {
+        guard let reference = games.first, !reference.isAdaptive else { return nil }
+        let comparable = games.filter {
+            $0.completed && !$0.isAdaptive && $0.preferences.challengeKey == reference.preferences.challengeKey
+        }
+        guard comparable.count >= 6 else { return nil }
+        func average(_ records: ArraySlice<GameRecord>) -> Double? {
+            SpeedSummary(questions: records.flatMap(\.questions).filter { $0.question.operation == operation }, goal: goal).average
+        }
+        guard let newer = average(comparable.prefix(3)),
+              let older = average(comparable.dropFirst(3).prefix(3)) else { return nil }
+        let difference = abs(newer - older)
+        if difference < 0.01 { return "Average steady across your last six completed rounds with this setup." }
+        let direction = newer < older ? "faster" : "slower"
+        return "\(secondsText(difference)) \(direction) in your last three completed rounds with this setup."
     }
 
     private var speedChart: some View {
@@ -536,14 +632,15 @@ private struct AdditionBreakdown: View {
     let goal: Double
 
     private enum Group: String, CaseIterable, Identifiable {
-        case single = "Single-digit operands"
+        case single = "Single digits, sum under 10"
+        case singleCarry = "Single digits, sum 10 or more"
         case noCarry = "Larger numbers, no carry"
         case carry = "Larger numbers, with carry"
         var id: Self { self }
 
         init(_ question: ArithmeticQuestion) {
             var left = question.left, right = question.right
-            if left < 10, right < 10 { self = .single; return }
+            if left < 10, right < 10 { self = left + right < 10 ? .single : .singleCarry; return }
             while left > 0 || right > 0 {
                 if left % 10 + right % 10 >= 10 { self = .carry; return }
                 left /= 10; right /= 10
@@ -570,7 +667,7 @@ private struct AdditionBreakdown: View {
                 }
             }
             if let slowest, (slowest.stats.average ?? 0) > goal {
-                Text("Start with \(slowest.group.rawValue.lowercased()). Review the slow and missed examples below in Adaptive, then check your one-second pace in Classic.")
+                Text("Start with \(slowest.group.rawValue.lowercased()). Drill slow or missed examples below, then measure your pace again in a Classic round.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }.practiceCard()

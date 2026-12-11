@@ -54,24 +54,7 @@ struct SetupView: View {
     var body: some View {
         Form {
             Section {
-                HStack {
-                    Label("Duration", systemImage: "timer")
-                    Spacer()
-                    TextField("Seconds", value: $model.preferences.durationSeconds, format: .number)
-                        .keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 82)
-                        .accessibilityLabel("Duration in seconds").accessibilityIdentifier("durationField")
-                    Text("sec").foregroundStyle(.secondary)
-                }
-                HStack {
-                    ForEach([30, 60, 120, 300], id: \.self) { seconds in
-                        Button(seconds < 60 ? "\(seconds)s" : "\(seconds / 60)m") {
-                            model.preferences.durationSeconds = seconds
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(model.preferences.durationSeconds == seconds ? .accentColor : .secondary)
-                        .frame(maxWidth: .infinity)
-                    }
-                }
+                PracticeDurationControl(seconds: $model.preferences.durationSeconds)
             } header: { Text("Practice") } footer: { Text("The timer pauses if you leave the app.") }
             Section("Operations & ranges") {
                 ForEach($model.preferences.rules) { $rule in
@@ -123,6 +106,221 @@ struct SetupView: View {
                     .accessibilityLabel("Settings")
             }
         }
+    }
+}
+
+func practiceTimerText(_ seconds: Int) -> String {
+    let seconds = max(0, seconds)
+    if seconds >= 3600 {
+        return String(format: "%d:%02d:%02d", seconds / 3600, (seconds / 60) % 60, seconds % 60)
+    }
+    return String(format: "%d:%02d", seconds / 60, seconds % 60)
+}
+
+struct PracticeDurationControl: View {
+    @Binding var seconds: Int
+    @State private var editing = false
+
+    var body: some View {
+        Button {
+            editing = true
+        } label: {
+            HStack {
+                Label("Round duration", systemImage: "timer")
+                Spacer()
+                Text(practiceTimerText(seconds)).monospacedDigit().foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+            .accessibilityIdentifier("roundDurationButton")
+            .sheet(isPresented: $editing) { DurationEditor(seconds: $seconds) }
+    }
+}
+
+private struct DurationEditor: View {
+    private enum Control: String, CaseIterable, Identifiable {
+        case dial = "Dial", scrubber = "Scrubber", exact = "Exact"
+        var id: Self { self }
+    }
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
+    @AppStorage("zetamac.duration.control") private var control = Control.dial
+    @Binding var seconds: Int
+    @State private var draft: Int
+    @State private var exact: String
+    @State private var scrubberLimit: Int
+    @FocusState private var editingExact: Bool
+
+    init(seconds: Binding<Int>) {
+        _seconds = seconds
+        let initial = max(1, seconds.wrappedValue)
+        _draft = State(initialValue: initial)
+        _exact = State(initialValue: String(initial))
+        _scrubberLimit = State(initialValue: Self.timelineLimits.first(where: { initial <= $0 }) ?? 86_400)
+    }
+
+    private static let timelineLimits = [120, 600, 3600, 86_400]
+    private var exactDuration: Int? {
+        guard let value = Int(exact), (1...PracticePreferences.maximumDurationSeconds).contains(value) else { return nil }
+        return value
+    }
+    private var displayedDuration: Int? { control == .exact ? exactDuration : draft }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 22) {
+                    Picker("Duration control", selection: $control) {
+                        ForEach(Control.allCases) { Text($0.rawValue).tag($0) }
+                    }.pickerStyle(.segmented)
+                        .accessibilityIdentifier("durationControlStyle")
+                    if control != .dial {
+                        Text(displayedDuration.map(practiceTimerText) ?? "—")
+                            .font(.system(size: 47, weight: .semibold, design: .rounded)).monospacedDigit()
+                            .minimumScaleFactor(0.5).lineLimit(1)
+                    }
+                    switch control {
+                    case .dial:
+                        DurationDial(seconds: $draft)
+                        Text("Turn clockwise to add time, counterclockwise to subtract.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    case .scrubber:
+                        scrubber
+                    case .exact:
+                        TextField("Seconds", text: $exact).keyboardType(.numberPad)
+                            .textFieldStyle(.roundedBorder).focused($editingExact)
+                            .accessibilityLabel("Duration in seconds").accessibilityIdentifier("durationField")
+                        Text("Enter the exact number of seconds. For example, 75 is 1 minute 15 seconds.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        ForEach([30, 60, 120, 300], id: \.self) { preset in
+                            Button(preset < 60 ? "\(preset)s" : "\(preset / 60)m") {
+                                draft = preset
+                                exact = String(preset)
+                                editingExact = false
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(displayedDuration == preset ? theme.accent : .secondary)
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                }.padding(24).practiceCard().padding(18)
+            }
+            .background(theme.canvas)
+            .navigationTitle("Round duration").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        guard let displayedDuration else { return }
+                        seconds = displayedDuration
+                        dismiss()
+                    }.disabled(displayedDuration == nil).accessibilityIdentifier("saveRoundDuration")
+                }
+            }
+            .onChange(of: control) { old, new in
+                if old == .exact, let exactDuration { draft = exactDuration }
+                if new == .exact { exact = String(draft) }
+                if new == .scrubber {
+                    scrubberLimit = Self.timelineLimits.first { draft <= $0 } ?? 86_400
+                }
+            }
+        }
+    }
+
+    private var scrubber: some View {
+        VStack(spacing: 14) {
+            Slider(value: Binding(get: { Double(min(scrubberLimit, draft)) }, set: { draft = Int($0) }),
+                   in: 1...Double(scrubberLimit), step: 1)
+                .tint(theme.accent).accessibilityLabel("Round duration")
+                .accessibilityValue(practiceTimerText(draft))
+            HStack {
+                Text("0:01")
+                Spacer()
+                Text(practiceTimerText(scrubberLimit))
+            }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Picker("Timeline range", selection: $scrubberLimit) {
+                Text("2 min").tag(120)
+                Text("10 min").tag(600)
+                Text("1 hour").tag(3600)
+                Text("24 hours").tag(86_400)
+            }.pickerStyle(.segmented)
+            if draft > scrubberLimit {
+                Text("Your time exceeds this timeline. Drag to choose a shorter round.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct DurationDial: View {
+    @Environment(\.appTheme) private var theme
+    @Binding var seconds: Int
+    @State private var lastAngle: Double?
+    @State private var fraction = 0.0
+
+    var body: some View {
+        GeometryReader { geometry in
+            let center = CGPoint(x: geometry.size.width / 2, y: geometry.size.height / 2)
+            let radius = min(center.x, center.y)
+            let marker = Angle.degrees(Double(seconds % 60) * 6)
+            ZStack {
+                Circle().fill(theme.accent.opacity(0.08)).padding(15)
+                Circle().strokeBorder(theme.accent.opacity(0.22), lineWidth: 1)
+                ForEach(0..<60) { tick in
+                    let emphasized = tick.isMultiple(of: 5)
+                    Capsule().fill(emphasized ? theme.accent : Color.secondary.opacity(0.45))
+                        .frame(width: emphasized ? 2 : 1, height: emphasized ? 10 : 4)
+                        .offset(y: -(radius - 11))
+                        .rotationEffect(.degrees(Double(tick) * 6))
+                }
+                Circle().fill(theme.accent).frame(width: 10, height: 10)
+                    .offset(y: -(radius - 23)).rotationEffect(marker)
+                VStack(spacing: 4) {
+                    Text(practiceTimerText(seconds))
+                        .font(.system(size: 37, weight: .semibold, design: .rounded)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.45)
+                    Text("1 turn = 1 min").font(.caption).foregroundStyle(.secondary)
+                }.frame(width: radius * 1.4)
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Circle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { value in
+                    let x = Double(value.location.x - center.x), y = Double(value.location.y - center.y)
+                    guard hypot(x, y) > Double(radius) * 0.5 else {
+                        lastAngle = nil
+                        return
+                    }
+                    let angle = atan2(y, x)
+                    defer { lastAngle = angle }
+                    guard let lastAngle else { return }
+                    let delta = angle - lastAngle
+                    fraction += atan2(sin(delta), cos(delta)) * 30 / .pi
+                    let step = Int(fraction)
+                    fraction -= Double(step)
+                    adjust(by: step)
+                }.onEnded { _ in
+                    lastAngle = nil
+                    fraction = 0
+                })
+        }.frame(width: 214, height: 214)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Round duration dial")
+            .accessibilityValue(practiceTimerText(seconds))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: adjust(by: 1)
+                case .decrement: adjust(by: -1)
+                @unknown default: break
+                }
+            }
+            .sensoryFeedback(.selection, trigger: seconds / 5)
+    }
+
+    private func adjust(by difference: Int) {
+        guard difference != 0 else { return }
+        seconds = min(PracticePreferences.maximumDurationSeconds, max(1, seconds + difference))
     }
 }
 
@@ -221,7 +419,7 @@ struct GameView: View {
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if model.session?.adaptiveGoalSeconds != nil, let current = model.session?.question {
-                        let selected = model.focusFrequency(for: current) != nil
+                        let selected = model.focusFact(for: current) != nil
                         Button { model.toggleFocus(current) } label: {
                             Image(systemName: selected ? "bookmark.fill" : "bookmark")
                         }

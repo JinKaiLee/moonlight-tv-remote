@@ -29,25 +29,42 @@ final class ZetamacVoiceUITests: XCTestCase {
     func testAdaptiveFocusQuestionCanBeAddedAndDrilledOnItsOwn() {
         let app = launch(duration: 60)
         app.tabBars.buttons["Adaptive"].tap()
+        app.buttons["roundDurationButton"].tap()
+        app.segmentedControls["durationControlStyle"].buttons["Exact"].tap()
+        let duration = app.textFields["durationField"]
+        XCTAssertTrue(duration.waitForExistence(timeout: 5))
+        duration.tap()
+        duration.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "3750")
+        app.buttons["saveRoundDuration"].tap()
         let focus = app.buttons["focusLibrary"]
         XCTAssertTrue(focus.waitForExistence(timeout: 5))
         focus.tap()
-        app.buttons["addFocusQuestion"].tap()
-        let left = app.textFields["focusLeft"]
-        XCTAssertTrue(left.waitForExistence(timeout: 5))
-        left.tap()
-        left.typeText("7")
-        let right = app.textFields["focusRight"]
-        right.tap()
-        right.typeText("8")
-        app.buttons["saveFocusQuestion"].tap()
+        func save(_ first: String, _ second: String) {
+            app.buttons["addFocusQuestion"].tap()
+            let left = app.textFields["focusLeft"]
+            XCTAssertTrue(left.waitForExistence(timeout: 5))
+            left.tap()
+            left.typeText(first)
+            let right = app.textFields["focusRight"]
+            right.tap()
+            right.typeText(second)
+            app.buttons["saveFocusQuestion"].tap()
+        }
+        save("7", "8")
+        save("3", "4")
         XCTAssertTrue(app.staticTexts["7 + 8"].waitForExistence(timeout: 5))
+        let excluded = app.buttons["Include 3 plus 4 in drill"]
+        XCTAssertTrue(excluded.waitForExistence(timeout: 5))
+        excluded.tap()
+        XCTAssertEqual(excluded.value as? String, "Excluded")
+        XCTAssertTrue(app.staticTexts["3 + 4"].exists)
         app.navigationBars.buttons["Adaptive"].tap()
         app.segmentedControls["adaptiveScope"].buttons["Selected only"].tap()
         let start = app.buttons["startAdaptiveButton"]
         for _ in 0..<3 where !start.isHittable { app.swipeUp() }
         start.tap()
         expectLabel(app.staticTexts["question"], "7 plus 8")
+        XCTAssertTrue(app.staticTexts["countdown"].label.hasPrefix("Time remaining 1:0"))
         app.textFields["answerField"].typeText("15")
         expectLabel(app.staticTexts["scoreValue"], "1")
         expectLabel(app.staticTexts["question"], "7 plus 8")
