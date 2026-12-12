@@ -129,13 +129,6 @@ final class ZetamacVoiceUITests: XCTestCase {
         XCTAssertTrue(order.buttons["Shuffle"].isSelected)
         order.buttons["In Order"].tap()
         XCTAssertTrue(order.buttons["In Order"].isSelected)
-        app.buttons["roundDurationButton"].tap()
-        app.segmentedControls["durationControlStyle"].buttons["Exact"].tap()
-        let duration = app.textFields["durationField"]
-        XCTAssertTrue(duration.waitForExistence(timeout: 5))
-        duration.tap()
-        duration.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "3750")
-        app.buttons["saveRoundDuration"].tap()
         let focus = app.buttons["focusLibrary"]
         XCTAssertTrue(focus.waitForExistence(timeout: 5))
         focus.tap()
@@ -164,10 +157,26 @@ final class ZetamacVoiceUITests: XCTestCase {
         for _ in 0..<3 where !start.isHittable { app.swipeUp() }
         start.tap()
         expectLabel(app.staticTexts["question"], "7 plus 8")
-        XCTAssertTrue(app.staticTexts["countdown"].label.hasPrefix("Time remaining 1:0"))
         app.textFields["answerField"].typeText("15")
         expectLabel(app.staticTexts["scoreValue"], "1")
         expectLabel(app.staticTexts["question"], "7 plus 8")
+    }
+
+    func testExactAdaptiveDurationCanExceedOneHour() {
+        let app = launch()
+        app.tabBars.buttons["Adaptive"].tap()
+        app.buttons["roundDurationButton"].tap()
+        app.segmentedControls["durationControlStyle"].buttons["Exact"].tap()
+        let duration = app.textFields["durationField"]
+        XCTAssertTrue(duration.waitForExistence(timeout: 5))
+        duration.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)).tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 3) { duration.tap() }
+        duration.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 2) + "3750")
+        app.buttons["saveRoundDuration"].tap()
+        let start = app.buttons["startAdaptiveButton"]
+        for _ in 0..<3 where !start.isHittable { app.swipeUp() }
+        start.tap()
+        XCTAssertTrue(app.staticTexts["countdown"].label.hasPrefix("Time remaining 1:0"))
     }
 
     func testAdaptivePracticeSavesSkippedFactsAndKeepsClassicAvailable() {
