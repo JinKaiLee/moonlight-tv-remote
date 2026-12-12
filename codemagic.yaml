@@ -1,0 +1,26 @@
+workflows:
+  zetamac-iphone:
+    name: Zetamac Voice for iPhone
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: "26.6"
+      vars:
+        ZETAMAC_ADAPTIVE_TESTS_ONLY: "1"
+    cache:
+      cache_paths:
+        - ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
+        - $CM_BUILD_DIR/zetamac-voice-ios/App/VoiceModel
+    scripts:
+      - name: Test and package unsigned iPhone IPA
+        script: |
+          set -euo pipefail
+          export GITHUB_SHA="$(git rev-parse HEAD)"
+          export XCODE_XCCONFIG_FILE="$CM_BUILD_DIR/zetamac-compilation-cache.xcconfig"
+          printf '%s\n' 'COMPILATION_CACHE_ENABLE_CACHING = YES' > "$XCODE_XCCONFIG_FILE"
+          bash zetamac-voice-ios/BuildScripts/build-ios.sh "$CM_BUILD_DIR/out-ios"
+    artifacts:
+      - out-ios/ZetamacVoice-unsigned.ipa
+      - out-ios/BuildInfo.json
+      - out-ios/SHA256SUMS
+      - out-ios/*.log
