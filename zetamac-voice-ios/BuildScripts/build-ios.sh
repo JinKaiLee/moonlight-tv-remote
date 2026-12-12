@@ -76,6 +76,7 @@ if [ "${ZETAMAC_ADAPTIVE_TESTS_ONLY:-0}" = 1 ]; then
         -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testAdaptivePracticeSavesSkippedFactsAndKeepsClassicAvailable
         -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testAnswerStreakSurvivesRelaunchAndBreaksOnWrongAnswer
         -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testRapidKeypadEntryWithAnswerSoundsEnabled
+        -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testAdaptiveOnlyStreakCanBeTurnedOffAndResumed
     )
 fi
 set +e

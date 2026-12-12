@@ -343,8 +343,10 @@ struct GameView: View {
                             .accessibilityIdentifier("scoreValue")
                     }
                     Spacer()
-                    AnswerStreakBadge(count: model.answerStreak.current)
-                    Spacer()
+                    if model.session?.tracksStreak == true {
+                        AnswerStreakBadge(count: model.answerStreak.current)
+                        Spacer()
+                    }
                     Text(model.countdown).font(.title2.monospacedDigit().weight(.medium))
                         .foregroundStyle(model.remainingSeconds <= 10 ? .red : .primary)
                         .accessibilityLabel("Time remaining \(model.countdown)")
@@ -534,11 +536,13 @@ struct ResultsView: View {
                     Metric(value: String(format: "%.1f", game.answersPerMinute), title: "Answers / min")
                     Metric(value: String(format: "%.0fs", game.elapsedSeconds), title: "Active time")
                 }.practiceCard()
-                HStack {
-                    Metric(value: String(game.bestAnswerStreak ?? 0), title: "Best this round")
-                    Metric(value: String(model.answerStreak.current), title: "Current streak")
-                    Metric(value: String(model.answerStreak.best), title: "Best streak")
-                }.practiceCard()
+                if model.streakMode.includes(adaptive: game.isAdaptive), let best = game.bestAnswerStreak {
+                    HStack {
+                        Metric(value: String(best), title: "Best this round")
+                        Metric(value: String(model.answerStreak.current), title: "Current streak")
+                        Metric(value: String(model.answerStreak.best), title: "Best streak")
+                    }.practiceCard()
+                }
                 if let goal = game.adaptiveGoalSeconds {
                     let summary = SpeedSummary(questions: game.questions, unsolvedMisses: game.unsolvedMisses?.count ?? 0, goal: goal)
                     SpeedMetrics(summary: summary, goal: goal).practiceCard()

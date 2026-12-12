@@ -9,6 +9,7 @@ final class PracticeModel: ObservableObject {
     @AppStorage("zetamac.preferences.v1") private var archivedPreferences = Data()
     @AppStorage("zetamac.feedback.v1") private var archivedFeedback = Data()
     @AppStorage("zetamac.answer-streak.v1") private var archivedAnswerStreak = Data()
+    @AppStorage("zetamac.streak-mode") private var archivedStreakMode = StreakMode.both
     @AppStorage("zetamac.adaptive.question-order") private var archivedAdaptiveOrder = AdaptiveQuestionOrder.shuffled
     @AppStorage("zetamac.input.v1") private var archivedInput = Data()
     @AppStorage("zetamac.focus-facts.v1") private var archivedFocusFacts = Data()
@@ -33,6 +34,14 @@ final class PracticeModel: ObservableObject {
         didSet { if let data = try? JSONEncoder().encode(feedbackPreferences) { archivedFeedback = data } }
     }
     @Published private(set) var answerStreak = AnswerStreak()
+    @Published var streakMode = StreakMode.both {
+        didSet {
+            archivedStreakMode = streakMode
+            guard var current = session, current.phase == .paused || current.phase == .running else { return }
+            current.setStreakTracking(streakMode.includes(adaptive: current.adaptiveGoalSeconds != nil))
+            session = current
+        }
+    }
     @Published var adaptiveQuestionOrder = AdaptiveQuestionOrder.shuffled {
         didSet { archivedAdaptiveOrder = adaptiveQuestionOrder }
     }
@@ -89,6 +98,7 @@ final class PracticeModel: ObservableObject {
             archivedPreferences = Data()
             archivedFeedback = Data()
             archivedAnswerStreak = Data()
+            archivedStreakMode = .both
             archivedAdaptiveOrder = .shuffled
             archivedInput = Data()
             archivedFocusFacts = Data()
@@ -107,6 +117,7 @@ final class PracticeModel: ObservableObject {
         }
         if let saved = try? JSONDecoder().decode(FeedbackPreferences.self, from: archivedFeedback) { feedbackPreferences = saved }
         if let saved = try? JSONDecoder().decode(AnswerStreak.self, from: archivedAnswerStreak) { answerStreak = saved }
+        streakMode = archivedStreakMode
         adaptiveQuestionOrder = archivedAdaptiveOrder
         if let saved = try? JSONDecoder().decode(AnswerInputPreferences.self, from: archivedInput) { inputPreferences = saved }
         if let saved = try? JSONDecoder().decode([FocusFact].self, from: archivedFocusFacts) { focusFacts = saved }
@@ -311,7 +322,8 @@ final class PracticeModel: ObservableObject {
                                             goal: target, ranking: plan?.ranking ?? .mostMissed)
                 }
             } ?? []
-            var next = try PracticeSession(preferences: settings, adaptiveGoalSeconds: goal, reviewFacts: review, adaptivePlan: plan)
+            var next = try PracticeSession(preferences: settings, adaptiveGoalSeconds: goal, reviewFacts: review,
+                                           adaptivePlan: plan, tracksStreak: streakMode.includes(adaptive: goal != nil))
             try next.start(at: now, using: &random)
             _ = try next.prepareNextQuestion(using: &random)
             speech.stop()
@@ -357,7 +369,7 @@ final class PracticeModel: ObservableObject {
                 _ = try current.prepareNextQuestion(using: &random)
                 session = current
                 answer = ""
-                if current.answeredQuestions.last?.firstTryCorrect == true {
+                if current.tracksStreak, current.answeredQuestions.last?.firstTryCorrect == true {
                     answerStreak.recordCorrect()
                     scheduleStreakSave()
                 }
@@ -405,7 +417,7 @@ final class PracticeModel: ObservableObject {
         }
     }
     private func breakAnswerStreak() {
-        guard answerStreak.current > 0 else { return }
+        guard session?.tracksStreak == true, answerStreak.current > 0 else { return }
         answerStreak.breakStreak()
         scheduleStreakSave()
     }

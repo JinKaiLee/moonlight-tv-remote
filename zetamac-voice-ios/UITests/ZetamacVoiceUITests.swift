@@ -73,6 +73,55 @@ final class ZetamacVoiceUITests: XCTestCase {
         expectLabel(app.staticTexts["scoreValue"], "4")
         expectLabel(app.staticTexts["answerStreakValue"], "Streak 3")
     }
+
+    func testAdaptiveOnlyStreakCanBeTurnedOffAndResumed() {
+        let app = launch(duration: 600)
+        func chooseMode(_ mode: String, in target: XCUIApplication) {
+            let option = target.segmentedControls["streakModePicker"].buttons[mode]
+            XCTAssertTrue(option.waitForExistence(timeout: 5))
+            option.tap()
+            XCTAssertTrue(option.isSelected)
+            target.buttons["settingsDone"].tap()
+        }
+        func endRound() {
+            app.buttons["End session"].tap()
+            XCTAssertTrue(app.staticTexts["sessionComplete"].waitForExistence(timeout: 5))
+            app.buttons["Back to setup"].tap()
+        }
+        app.buttons["openSettingsButton"].tap()
+        XCTAssertTrue(app.segmentedControls["streakModePicker"].buttons["Both"].isSelected)
+        chooseMode("Adaptive", in: app)
+
+        app.buttons["startButton"].tap()
+        enterAnswer(app)
+        expectLabel(app.staticTexts["scoreValue"], "1")
+        XCTAssertFalse(app.staticTexts["answerStreakValue"].exists)
+        app.buttons["pauseButton"].tap()
+        endRound()
+        app.terminate()
+
+        let restarted = launch(duration: 600, reset: false)
+        restarted.tabBars.buttons["Adaptive"].tap()
+        let start = restarted.buttons["startAdaptiveButton"]
+        for _ in 0..<3 where !start.isHittable { restarted.swipeUp() }
+        start.tap()
+        let streak = restarted.staticTexts["answerStreakValue"]
+        expectLabel(streak, "Streak 0")
+        enterAnswer(restarted)
+        expectLabel(streak, "Streak 1")
+        restarted.buttons["pauseButton"].tap()
+        restarted.buttons["Voice & appearance"].tap()
+        chooseMode("Off", in: restarted)
+        restarted.buttons["resumeButton"].tap()
+        enterAnswer(restarted)
+        expectLabel(restarted.staticTexts["scoreValue"], "2")
+        XCTAssertFalse(streak.exists)
+        restarted.buttons["pauseButton"].tap()
+        restarted.buttons["Voice & appearance"].tap()
+        chooseMode("Both", in: restarted)
+        restarted.buttons["resumeButton"].tap()
+        expectLabel(streak, "Streak 1")
+    }
     func testAdaptiveFocusQuestionCanBeAddedAndDrilledOnItsOwn() {
         let app = launch(duration: 60)
         app.tabBars.buttons["Adaptive"].tap()

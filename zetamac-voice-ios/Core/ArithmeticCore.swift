@@ -316,6 +316,19 @@ public enum QuestionGenerator {
 public enum SessionPhase: String, Equatable, Sendable { case ready, running, paused, finished }
 public enum AnswerResult: Equatable { case advanced, wrong, incorrect, ignored, expired }
 
+public enum StreakMode: String, CaseIterable, Sendable {
+    case off, practice, adaptive, both
+
+    public func includes(adaptive isAdaptive: Bool) -> Bool {
+        switch self {
+        case .off: return false
+        case .practice: return !isAdaptive
+        case .adaptive: return isAdaptive
+        case .both: return true
+        }
+    }
+}
+
 public struct AnswerStreak: Codable, Equatable, Sendable {
     public private(set) var current = 0
     public private(set) var best = 0
@@ -341,6 +354,8 @@ public struct PracticeSession: Sendable {
     public private(set) var answeredQuestions: [SolvedQuestion] = []
     public private(set) var unsolvedMisses: [ArithmeticQuestion] = []
     public private(set) var streak = AnswerStreak()
+    public private(set) var tracksStreak: Bool
+    public private(set) var trackedStreakThisRound: Bool
     public private(set) var questionIndex = 0
     private var missedCurrent = false
     private var nextOrderedPosition = 0
@@ -352,7 +367,8 @@ public struct PracticeSession: Sendable {
     public private(set) var preparedQuestion: ArithmeticQuestion?
 
     public init(preferences: PracticePreferences, adaptiveGoalSeconds: Double? = nil,
-                reviewFacts: [QuestionPerformance] = [], adaptivePlan: AdaptiveTrainingPlan? = nil) throws {
+                reviewFacts: [QuestionPerformance] = [], adaptivePlan: AdaptiveTrainingPlan? = nil,
+                tracksStreak: Bool = true) throws {
         guard preferences.validationMessages.isEmpty,
               adaptiveGoalSeconds.map({ $0.isFinite && $0 > 0 }) ?? true else { throw PracticeError.invalidConfiguration }
         if adaptivePlan?.selectedOnly == true {
@@ -363,6 +379,8 @@ public struct PracticeSession: Sendable {
         self.preferences = preferences
         self.adaptiveGoalSeconds = adaptiveGoalSeconds
         self.adaptivePlan = adaptivePlan
+        self.tracksStreak = tracksStreak
+        trackedStreakThisRound = tracksStreak
         pausedRemaining = TimeInterval(preferences.durationSeconds)
         if let goal = adaptiveGoalSeconds {
             review = AdaptiveReview(goal: goal, facts: reviewFacts, rules: preferences.rules,
@@ -386,6 +404,7 @@ public struct PracticeSession: Sendable {
         missedCurrent = false
         unsolvedMisses = []
         streak = AnswerStreak()
+        trackedStreakThisRound = tracksStreak
         question = try chooseQuestion(at: 0, avoiding: nil, using: &random)
         preparedQuestion = nil
         score = 0
@@ -411,6 +430,10 @@ public struct PracticeSession: Sendable {
         guard phase == .paused, pausedRemaining > 0 else { return }
         deadline = now + pausedRemaining
         phase = .running
+    }
+    public mutating func setStreakTracking(_ enabled: Bool) {
+        tracksStreak = enabled
+        trackedStreakThisRound = trackedStreakThisRound || enabled
     }
     public mutating func finish(at now: TimeInterval) {
         guard phase != .finished else { return }
@@ -440,13 +463,13 @@ public struct PracticeSession: Sendable {
             // A partial entry such as “1” for 12 is part of typing the answer.
             guard countsAsAttempt, text.count >= String(question.answer).count else { return .incorrect }
             missedCurrent = true
-            streak.breakStreak()
+            if tracksStreak { streak.breakStreak() }
             return .wrong
         }
         let elapsed = self.elapsed(at: now)
         let seconds = max(0, elapsed - lastAnswerElapsed)
         try advance(at: elapsed, using: &random)
-        if !missedCurrent { streak.recordCorrect() }
+        if tracksStreak, !missedCurrent { streak.recordCorrect() }
         answeredQuestions.append(SolvedQuestion(question: question, seconds: seconds, firstTryCorrect: !missedCurrent))
         review?.record(question, missed: missedCurrent, seconds: seconds, at: questionIndex - 1)
         missedCurrent = false
@@ -459,7 +482,7 @@ public struct PracticeSession: Sendable {
         guard !update(at: now) else { return .expired }
         try advance(at: elapsed(at: now), using: &random)
         unsolvedMisses.append(question)
-        streak.breakStreak()
+        if tracksStreak { streak.breakStreak() }
         review?.record(question, missed: true, seconds: nil, at: questionIndex - 1)
         missedCurrent = false
         return .advanced
@@ -536,7 +559,7 @@ public struct GameRecord: Codable, Equatable, Identifiable, Sendable {
         adaptiveGoalSeconds = session.adaptiveGoalSeconds
         adaptivePlan = session.adaptivePlan
         unsolvedMisses = session.unsolvedMisses.isEmpty ? nil : session.unsolvedMisses
-        bestAnswerStreak = session.streak.best
+        bestAnswerStreak = session.trackedStreakThisRound ? session.streak.best : nil
     }
 }
 

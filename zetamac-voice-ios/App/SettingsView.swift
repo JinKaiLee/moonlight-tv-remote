@@ -48,6 +48,15 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
+                Picker("Streaks", selection: $model.streakMode) {
+                    Text("Off").tag(StreakMode.off)
+                    Text("Practice").tag(StreakMode.practice)
+                    Text("Adaptive").tag(StreakMode.adaptive)
+                    Text("Both").tag(StreakMode.both)
+                }.pickerStyle(.segmented).accessibilityIdentifier("streakModePicker")
+            } header: { Text("Streaks") }
+              footer: { Text("Choose which rounds show and count toward your first-try streak. Off pauses tracking and keeps your saved streaks.") }
+            Section {
                 Picker("Answer keypad", selection: $model.inputPreferences.style) {
                     ForEach(AnswerKeypadStyle.allCases) { style in Text(style.title).tag(style) }
                 }.pickerStyle(.segmented).accessibilityIdentifier("keypadStylePicker")

@@ -23,8 +23,10 @@ struct ComfortablePracticeView: View {
                             .accessibilityIdentifier("scoreValue")
                     }
                     Spacer()
-                    AnswerStreakBadge(count: model.answerStreak.current)
-                    Spacer()
+                    if model.session?.tracksStreak == true {
+                        AnswerStreakBadge(count: model.answerStreak.current)
+                        Spacer()
+                    }
                     Text(model.countdown).font(.title2.monospacedDigit().weight(.medium))
                         .foregroundStyle(model.remainingSeconds <= 10 ? .red : .primary)
                         .accessibilityLabel("Time remaining \(model.countdown)")

@@ -337,6 +337,35 @@ final class ArithmeticCoreTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(AnswerStreak.self, from: JSONEncoder().encode(session.streak)), session.streak)
     }
 
+    func testStreakModeAndChangingTrackingDuringARound() throws {
+        let expected: [(StreakMode, Bool, Bool)] = [
+            (.off, false, false), (.practice, true, false), (.adaptive, false, true), (.both, true, true)
+        ]
+        for (mode, practice, adaptive) in expected {
+            XCTAssertEqual(mode.includes(adaptive: false), practice)
+            XCTAssertEqual(mode.includes(adaptive: true), adaptive)
+        }
+        var prefs = PracticePreferences()
+        prefs.rules = [.init(operation: .addition, firstMinimum: 1, firstMaximum: 1, secondMinimum: 1, secondMaximum: 1)]
+        var random = SeededRandom()
+        var session = try PracticeSession(preferences: prefs, adaptiveGoalSeconds: 1, tracksStreak: false)
+        try session.start(at: 0, using: &random)
+        XCTAssertEqual(try session.submit("2", at: 1, using: &random), .advanced)
+        XCTAssertEqual(session.score, 1)
+        XCTAssertNil(GameRecord(session: session).bestAnswerStreak)
+
+        session.setStreakTracking(true)
+        _ = try session.submit("2", at: 2, using: &random)
+        session.setStreakTracking(false)
+        XCTAssertEqual(try session.submit("3", at: 3, using: &random), .wrong)
+        _ = try session.skip(at: 4, using: &random)
+        XCTAssertEqual(session.streak.current, 1)
+        session.setStreakTracking(true)
+        _ = try session.submit("2", at: 5, using: &random)
+        XCTAssertEqual(session.streak.current, 2)
+        XCTAssertEqual(GameRecord(session: session).bestAnswerStreak, 2)
+    }
+
     func testSelectedDrillNeverAddsOtherQuestionsAndHonorsWeight() throws {
         let most = try XCTUnwrap(ArithmeticQuestion.fact(.addition, left: 97, right: 97))
         let least = try XCTUnwrap(ArithmeticQuestion.fact(.division, left: 24, right: 3))
