@@ -64,13 +64,17 @@ done
 [ "$status" = 401 ] || { cat "$output_dir/SpeechFixture.log"; exit 1; }
 
 ui_test_selection=()
-if [ "${ZETAMAC_KEYPAD_TESTS_ONLY:-0}" = 1 ]; then
+if [ -n "${ZETAMAC_UI_TESTS:-}" ]; then
+    read -r -a requested_tests <<< "$ZETAMAC_UI_TESTS"
+    for test_method in "${requested_tests[@]}"; do
+        ui_test_selection+=("-only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/$test_method")
+    done
+elif [ "${ZETAMAC_KEYPAD_TESTS_ONLY:-0}" = 1 ]; then
     ui_test_selection+=(
         -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testRaisedCircularKeypadFastAnswersDeletionAndSavedHeight
         -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testCustomKeypadPreviewUsesBothLayouts
     )
-fi
-if [ "${ZETAMAC_ADAPTIVE_TESTS_ONLY:-0}" = 1 ]; then
+elif [ "${ZETAMAC_ADAPTIVE_TESTS_ONLY:-0}" = 1 ]; then
     ui_test_selection+=(
         -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testAdaptiveFocusQuestionCanBeAddedAndDrilledOnItsOwn
         -only-testing:ZetamacVoiceUITests/ZetamacVoiceUITests/testAdaptivePracticeSavesSkippedFactsAndKeepsClassicAvailable

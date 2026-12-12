@@ -6,7 +6,7 @@ workflows:
     environment:
       xcode: "26.6"
       vars:
-        ZETAMAC_ADAPTIVE_TESTS_ONLY: "1"
+        ZETAMAC_UI_TESTS: "testAdaptiveOnlyStreakCanBeTurnedOffAndResumed testAdaptivePracticeSavesSkippedFactsAndKeepsClassicAvailable"
     cache:
       cache_paths:
         - ~/Library/Developer/Xcode/DerivedData/CompilationCache.noindex
