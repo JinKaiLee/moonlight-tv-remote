@@ -25,7 +25,9 @@ const post = m => window.webkit.messageHandlers.trainer.postMessage(m)
 const nodes = Array.from({length:64},()=>document.createElement('button'))
 document.querySelector('main').append(...nodes)
 const last = window.savedTraining
-if (document.querySelectorAll('button').length===64 && (!last || JSON.parse(last).ok)) {
+const second = localStorage.getItem('launched')==='yes'
+localStorage.setItem('launched','yes')
+if (document.querySelectorAll('button').length===64 && (!second || (last && JSON.parse(last).ok))) {
  post({action:'stop'})
  post({action:'save',state:JSON.stringify({ok:true})})
  post({action:'smoke',value:'ready'})
@@ -52,7 +54,7 @@ for attempt in 1 2; do
     sleep 1
   done
   test -f "$dir/Documents/ready" || { echo "Launch $attempt failed"; xcrun simctl spawn "$id" log show --last 60s --predicate 'process == "OfflineHost"' | tail -60; exit 1; }
-  sleep 3
+  sleep 5
   xcrun simctl terminate "$id" org.example.offlinehost
   rm "$dir/Documents/ready"
   echo "Launch $attempt passed"
