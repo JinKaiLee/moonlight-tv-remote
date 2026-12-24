@@ -33,7 +33,7 @@ if (document.querySelectorAll('button').length===64 && (!second || (last && JSON
  post({action:'smoke',value:'ready'})
 }
 JS
-common=(-fobjc-arc -fblocks -Os -framework Foundation -framework UIKit -framework AVFAudio -framework WebKit)
+common=(-fobjc-arc -fblocks -Os -framework Foundation -framework UIKit -framework CoreGraphics -framework AVFAudio -framework WebKit)
 xcrun --sdk iphoneos clang -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios17.0 "${common[@]}" main.m -o "$OUT/OfflineHost"
 xcrun --sdk iphonesimulator clang -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)" -target "$arch-apple-ios17.0-simulator" "${common[@]}" main.m -o "$SIM/OfflineHost"
 codesign -s - --force "$SIM"
