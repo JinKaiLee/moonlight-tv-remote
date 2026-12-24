@@ -1,0 +1,25 @@
+name: Offline iOS host
+on:
+  push:
+    branches: [ios-offline-host-v1]
+    paths:
+      - 'OfflineHost/**'
+      - '.github/workflows/ios-offline-host.yml'
+permissions:
+  contents: read
+jobs:
+  simulator:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3
+        with:
+          persist-credentials: false
+      - name: Build and verify iPhone launch
+        run: bash OfflineHost/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: OfflineHost
+          path: OfflineHost/out/
+          if-no-files-found: error
+          retention-days: 1
